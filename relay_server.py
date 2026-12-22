@@ -452,7 +452,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_twiml(self):
         raw = self._read_body().decode("utf-8", "replace")
-        params = {k: v[0] for k, v in parse_qs(raw).items()}
+        # keep_blank_values: Twilio signs empty params too (Called=&To=
+        # on browser calls); dropping them breaks signature validation.
+        params = {k: v[0] for k, v in
+                  parse_qs(raw, keep_blank_values=True).items()}
         auth_token = os.environ.get("TWILIO_AUTH_TOKEN", "")
         if auth_token:
             public_url = os.environ.get(
