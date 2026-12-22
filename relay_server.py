@@ -392,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "verdict_mode": mode,
+                {"status": "ok", "build": "sigfix2", "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
                  "llm_providers": [p["name"] for p in self.server.llm.providers]}))
@@ -458,11 +458,21 @@ class Handler(BaseHTTPRequestHandler):
                   parse_qs(raw, keep_blank_values=True).items()}
         auth_token = os.environ.get("TWILIO_AUTH_TOKEN", "")
         if auth_token:
-            public_url = os.environ.get(
-                "HOTLINE_PUBLIC_URL", "").rstrip("/") + "/twiml"
-            if not validate_twilio_signature(
-                    public_url, params,
-                    self.headers.get("X-Twilio-Signature", ""), auth_token):
+            # Twilio signs the exact URL it POSTed to. Try the
+            # configured public URL and the Host-derived URL so a
+            # stale/mistyped HOTLINE_PUBLIC_URL can't lock calls out.
+            candidates = []
+            public = os.environ.get("HOTLINE_PUBLIC_URL", "").rstrip("/")
+            if public:
+                candidates.append(public + "/twiml")
+                candidates.append(public)
+            host = self.headers.get("Host", "")
+            if host:
+                candidates.append(f"https://{host}/twiml")
+            signature = self.headers.get("X-Twilio-Signature", "")
+            if not any(validate_twilio_signature(
+                    url, params, signature, auth_token)
+                    for url in candidates):
                 self._send(403, json.dumps({"error": "bad signature"}))
                 return
         wss_url = os.environ.get("HOTLINE_WSS_URL", "")
