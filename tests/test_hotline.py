@@ -461,3 +461,63 @@ class TokenEndpointTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+
+class BargeInTests(unittest.TestCase):
+    """Dec 23 user bug: agent kept speaking/repeating over caller."""
+
+    def test_twiml_interruptible_any_not_true(self):
+        xml = relay_server.build_twiml("wss://example.test/relay")
+        self.assertIn('interruptible="any"', xml)
+        self.assertIn('welcomeGreetingInterruptible="any"', xml)
+        self.assertIn('dtmfDetection="true"', xml)
+        self.assertNotIn('interruptible="true"', xml)
+
+    def test_text_tokens_interruptible(self):
+        toks = relay_server.text_tokens("One. Two.")
+        self.assertTrue(all(t["interruptible"] and t["preemptible"]
+                            for t in toks))
+
+    def test_interrupt_during_fetch_suppresses_verdict(self):
+        import threading, time
+        emitted = []
+        def slow_verdict(q):
+            time.sleep(0.3)
+            return {"verdict": "FAIL", "score": 21, "mode": "fixture",
+                    "spoken_script": "Fail. Weird Cat scores 21.",
+                    "cached": False, "latency_ms": 300}
+        s = relay_server.RelaySession(verdict_fn=slow_verdict,
+                                      emit=emitted.extend)
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+10000000000"})
+        result = {}
+        t = threading.Thread(target=lambda: result.setdefault(
+            "out", s.handle_message(
+                {"type": "prompt", "voicePrompt": "check Weird Cat",
+                 "last": True})))
+        t.start()
+        time.sleep(0.05)
+        s.handle_message({"type": "interrupt",
+                          "utteranceUntilInterrupt": "Checking"})
+        t.join()
+        self.assertEqual(result["out"], [])  # stale verdict dropped
+        spoken = "".join(m.get("token", "") for m in emitted)
+        self.assertNotIn("scores 21", spoken)
+
+    def test_partial_prompt_bumps_generation(self):
+        s = relay_server.RelaySession()
+        gen = s.speech_generation
+        s.handle_message({"type": "prompt", "voicePrompt": "check Sol",
+                          "last": False})
+        self.assertGreater(s.speech_generation, gen)
+
+    def test_new_prompt_after_interrupt_answers(self):
+        s = relay_server.RelaySession()
+        s.handle_message({"type": "setup", "callSid": "CA2",
+                          "from": "+10000000000"})
+        s.handle_message({"type": "interrupt",
+                          "utteranceUntilInterrupt": "Welcome"})
+        out = s.handle_message({"type": "prompt",
+                                "voicePrompt": "check Weird Cat",
+                                "last": True})
+        self.assertIn("21", "".join(m.get("token", "") for m in out))

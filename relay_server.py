@@ -32,7 +32,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
 from xml.sax.saxutils import escape as xml_escape
 
 from fraud import FraudGuard, RateLimiter, log_event
@@ -69,7 +69,11 @@ def split_sentences(text):
 def text_tokens(text):
     """Stream a reply sentence-by-sentence as Relay text tokens."""
     sentences = split_sentences(text) or [text]
-    return [{"type": "text", "token": s + " ", "last": i == len(sentences) - 1}
+    # interruptible/preemptible per token: caller speech (or the next
+    # turn's tokens) stops this playback immediately.
+    return [{"type": "text", "token": s + " ",
+             "last": i == len(sentences) - 1,
+             "interruptible": True, "preemptible": True}
             for i, s in enumerate(sentences)]
 
 
@@ -98,6 +102,21 @@ class RelaySession:
         self.unknown_streak = 0
         self.ended = False
         self.blocked = False
+        # Speech generation: bumped on interrupt / new prompt. Any
+        # reply still being generated for an older generation is
+        # dropped instead of spoken over the caller (barge-in fix).
+        self.speech_generation = 0
+        self._gen_lock = threading.Lock()
+        self._last_prompt = (None, 0.0)
+
+    def _bump_generation(self):
+        with self._gen_lock:
+            self.speech_generation += 1
+            return self.speech_generation
+
+    def _generation_current(self, gen):
+        with self._gen_lock:
+            return gen == self.speech_generation
 
     # -- helpers -----------------------------------------------------
     def _end(self, text):
@@ -116,30 +135,40 @@ class RelaySession:
         """Verdict with spoken filler first: caller hears progress
         immediately, plus a still-checking line if the fetch runs
         long. Filler is never part of the repeatable verdict script."""
+        gen = self.speech_generation
         name = display_name_for(query)
         filler = (f"Checking {name} now. " if name
                   else "Checking that token now. ")
         prefix = []
         progress_timer = None
         if self.emit is not None:
-            self.emit([{"type": "text", "token": filler, "last": False}])
+            self.emit([{"type": "text", "token": filler, "last": False, "interruptible": True, "preemptible": True}])
 
             def _progress():
+                if not self._generation_current(gen):
+                    return
                 try:
                     self.emit([{"type": "text", "token": PROGRESS + " ",
-                                "last": False}])
+                                "last": False, "interruptible": True,
+                                "preemptible": True}])
                 except Exception:
                     pass
             progress_timer = threading.Timer(3.5, _progress)
             progress_timer.daemon = True
             progress_timer.start()
         else:
-            prefix = [{"type": "text", "token": filler, "last": False}]
+            prefix = [{"type": "text", "token": filler, "last": False, "interruptible": True, "preemptible": True}]
         try:
             result = self.verdict_fn(query)
         finally:
             if progress_timer is not None:
                 progress_timer.cancel()
+        if not self._generation_current(gen):
+            # Caller barged in during the fetch: drop the stale
+            # verdict entirely, never repeat it over them.
+            log_event("verdict_suppressed_interrupt", self.caller_id,
+                      self.guard.config.hash_salt)
+            return []
         self.last_meta = {"cached": result.get("cached"),
                           "latency_ms": result.get("latency_ms"),
                           "verdict": result.get("verdict")}
@@ -230,8 +259,14 @@ class RelaySession:
             return []
         if mtype == "prompt":
             if not msg.get("last", True):
-                return []  # partial transcription; wait for final
+                # Partial transcription while agent speaks = barge-in:
+                # cancel pending speech generation immediately.
+                if (msg.get("voicePrompt") or "").strip():
+                    self._bump_generation()
+                return []
             text = msg.get("voicePrompt") or ""
+            self._last_prompt = (text, self.clock())
+            self._bump_generation()
             ok, _reason = self.guard.validate_input(text)
             if not ok:
                 return text_tokens(
@@ -242,6 +277,7 @@ class RelaySession:
                 return self._end(LIMIT)
             return self._answer(text)
         if mtype == "dtmf":
+            self._bump_generation()
             digit = str(msg.get("digit") or "")
             self.turns += 1
             if self._check_limits():
@@ -255,8 +291,9 @@ class RelaySession:
             return text_tokens("Press 1 to repeat, 2 for help, "
                                "or say a token name.")
         if mtype == "interrupt":
-            # Caller barged in; in this synchronous skeleton there is no
-            # queued speech to cancel. Record and stay silent.
+            # Caller barged in: cancel any in-flight generation so
+            # its tokens are never sent after this point.
+            self._bump_generation()
             log_event("interrupt", self.caller_id,
                       self.guard.config.hash_salt,
                       utterance=bool(msg.get("utteranceUntilInterrupt")))
@@ -289,7 +326,13 @@ def build_twiml(wss_url, greeting=GREETING):
         f'<ConversationRelay url="{xml_escape(wss_url, {chr(34): "&quot;"})}" '
         f'welcomeGreeting="{xml_escape(greeting, {chr(34): "&quot;"})}" '
         f'language="en-US" hints="{xml_escape(HINTS)}" '
-        'interruptible="true" />'
+        # interruptible values are none|dtmf|speech|any ("true" is
+        # invalid and silently disables barge-in — the Dec 23 bug).
+        'interruptible="any" welcomeGreetingInterruptible="any" '
+        'interruptSensitivity="high" preemptible="true" '
+        'reportInputDuringAgentSpeech="any" dtmfDetection="true" '
+        'partialPrompts="true" echoPromptFiltering="true" '
+        'ignoreBackchannel="true" />'
         "</Connect></Response>"
     )
 
@@ -474,10 +517,11 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- routes --------------------------------------------------------
     def do_GET(self):
+        self.path = urlparse(self.path).path
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass1-filler-fuzzy-cache",
+                {"status": "ok", "build": "pass2-bargein-e2e",
                  "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
@@ -530,6 +574,7 @@ class Handler(BaseHTTPRequestHandler):
                    headers={"Cache-Control": "no-store"})
 
     def do_POST(self):
+        self.path = urlparse(self.path).path
         if self.path == "/twiml":
             self._handle_twiml()
         elif self.path == "/chat":
@@ -579,7 +624,7 @@ class Handler(BaseHTTPRequestHandler):
         guard = self.server.guard
         with self.server.chat_lock:
             session = self.server.chat_sessions.get(session_id)
-            if session is None or session.idle_expired():
+            if session is None or session.idle_expired() or session.ended:
                 ok, reason = guard.check_call(
                     caller_id="chat:" + session_id,
                     ip=self.client_address[0])
@@ -635,8 +680,11 @@ class Handler(BaseHTTPRequestHandler):
             # the fetch completes.
             with send_lock:
                 for out in messages:
-                    self.connection.sendall(
-                        ws_encode_frame(json.dumps(out)))
+                    try:
+                        self.connection.sendall(
+                            ws_encode_frame(json.dumps(out)))
+                    except (BrokenPipeError, ConnectionError, OSError):
+                        return  # caller hung up mid-speech
 
         session = RelaySession(guard=self.server.guard, llm=self.server.llm,
                                emit=emit)
@@ -672,7 +720,23 @@ class Handler(BaseHTTPRequestHandler):
                             fragments = b""
                             continue
                         fragments = b""
-                        emit(session.handle_message(msg))
+                        if msg.get("type") in ("prompt", "dtmf") and msg.get("last", True):
+                            # Worker thread: recv loop stays free to
+                            # read interrupt/partial messages during a
+                            # slow verdict fetch (barge-in root cause
+                            # was this loop blocking synchronously).
+                            def _work(m=msg):
+                                gen_before = session.speech_generation
+                                out = session.handle_message(m)
+                                # Drop stale reply if caller barged in
+                                # or a newer prompt superseded this one
+                                # (generation bumped beyond our turn).
+                                if session.speech_generation > gen_before + 1:
+                                    return
+                                emit(out)
+                            threading.Thread(target=_work, daemon=True).start()
+                        else:
+                            emit(session.handle_message(msg))
         except (socket.timeout, ConnectionError, ValueError):
             log_event("ws_closed", session.caller_id,
                       self.server.guard.config.hash_salt)
