@@ -5,10 +5,12 @@ deterministic **PASS / CAUTION / FAIL** verdict with the auditable
 numbers behind it. Built for the Twilio Voice AI Hackathon
 (deadline 26 Jan 2027, 01:00 IST).
 
-**Status: text-only core, $0 spent.** No Twilio account actions, calls,
-or purchases have been made. The promo code is still pending; the
-text-chat door works today in fixture mode, and the voice path is a
-skeleton ready to wire the day the promo lands.
+**Status: deployed core; browser calling implemented, awaiting
+console setup.** The text-chat door works in fixture mode. Browser
+voice calling (`/token` JWT minting + Voice JS SDK page) is in code
+and tests; it activates once the four `TWILIO_*` browser-call env
+vars below are set (API key + TwiML App, see setup). No credit is
+spent by this code until a real call connects.
 
 ## Architecture
 
@@ -43,7 +45,9 @@ judge ──browser──▶ browser_call.html ──POST /chat──▶ relay_s
   (hand-rolled RFC 6455 framing; handles setup/prompt/interrupt/dtmf/
   error, streams sentence-by-sentence `text` tokens, `language` and
   `end` messages), `POST /chat` (judge/demo fallback, no telephony),
-  `GET /token` (501 stub until promo upgrade), `GET /health`,
+  `GET /token` (Voice JS SDK access token: HS256 JWT minted
+  stdlib-only, 1h TTL, random identity per session, per-IP rate
+  limit, 501 listing missing env when unconfigured), `GET /health`,
   `GET /` (browser page). Session state per call, turn cap, idle
   timeout. `X-Twilio-Signature` HMAC-SHA1 validation when
   `TWILIO_AUTH_TOKEN` is set.
@@ -57,9 +61,12 @@ judge ──browser──▶ browser_call.html ──POST /chat──▶ relay_s
 - `fraud.py` — per-number and per-IP rate limits, daily usage cap,
   max turns/duration, input length cap, blocked premium-rate prefixes,
   structured JSON logs with hashed caller ids (no raw numbers, no secrets).
-- `browser_call.html` — working text-chat section (`/chat`) plus the
-  Voice JS SDK browser-call skeleton, clearly marked as needing a
-  Twilio API key/secret + TwiML App after the promo upgrade.
+- `browser_call.html` — working text-chat section (`/chat`) plus
+  browser voice calling via the Twilio Voice JS SDK 2.19.2 (pinned;
+  2.x is no longer on Twilio's own CDN, so it loads from jsDelivr's
+  npm mirror). The page fetches `/token`, registers a `Twilio.Device`,
+  and `connect()`s to the TwiML App, whose voice URL POSTs `/twiml`
+  here — same ConversationRelay agent as the phone number.
 
 **Dependencies: Python 3.12 stdlib only.** Optional, not installed and
 not required: `websockets`/`flask` could replace the hand-rolled
@@ -73,7 +80,7 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 21 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 26 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
@@ -93,6 +100,11 @@ managed outside this repo).
 | `HOTLINE_WSS_URL` | public `wss://…/relay` URL put in TwiML | derived from Host header |
 | `HOTLINE_PUBLIC_URL` | public base URL for signature validation | unset |
 | `TWILIO_AUTH_TOKEN` | enables `X-Twilio-Signature` checks on `/twiml` | unset = checks off (dev only) |
+| `TWILIO_ACCOUNT_SID` | browser-call token `sub` claim | unset = `/token` 501 |
+| `TWILIO_API_KEY_SID` | browser-call token `iss`/`jti` (Standard API key) | unset = `/token` 501 |
+| `TWILIO_API_KEY_SECRET` | HS256 signing secret for `/token` JWTs | unset = `/token` 501 |
+| `TWILIO_TWIML_APP_SID` | TwiML App the browser call connects to | unset = `/token` 501 |
+| `HOTLINE_TOKEN_PER_IP_PER_HOUR` | `/token` mint rate limit per IP | 20 |
 | `HOTLINE_MAX_TURNS` / `HOTLINE_MAX_CALL_SECONDS` / `HOTLINE_IDLE_TIMEOUT_SECONDS` | per-call caps | 12 / 300 / 45 |
 | `HOTLINE_MAX_INPUT_CHARS` | caller input cap | 500 |
 | `HOTLINE_CALLS_PER_NUMBER_PER_HOUR` / `HOTLINE_CALLS_PER_IP_PER_HOUR` | rate limits | 6 / 30 |
@@ -116,9 +128,20 @@ Never commit real keys; `.gitignore` covers `.env*`.
    the skeleton is protocol-shaped but **untested live**.
 4. Make a real test call: greeting → "check Weird Cat" → FAIL verdict
    → DTMF 1 repeat → goodbye. Watch JSON logs (hashed caller only).
-5. Browser door: create API key/secret + TwiML App (voice URL =
-   `/twiml`), implement real `/token` JWT minting server-side, pin the
-   current Voice JS SDK release in `browser_call.html`, enable buttons.
+5. Browser door (code done; console steps remain):
+   a. Twilio Console → Account → API keys → **Create API key**,
+      type **Standard**, friendly name e.g. `hotline-browser`.
+      Copy the SID + secret once (secret is shown only at creation);
+      paste them into host env as `TWILIO_API_KEY_SID` /
+      `TWILIO_API_KEY_SECRET`. Never commit or chat them.
+   b. Twilio Console → Voice → TwiML Apps → **Create TwiML App**,
+      friendly name e.g. `token-risk-hotline`; Voice Request URL =
+      `https://<host>/twiml`, HTTP **POST**. Copy its SID into host
+      env as `TWILIO_TWIML_APP_SID`; set `TWILIO_ACCOUNT_SID` too.
+   c. Redeploy/restart; `GET /health` should show
+      `"browser_call": true` and `GET /token` should return a JWT.
+   d. Open `https://<host>/`, tap **Call the hotline**, allow the
+      microphone, say "check Weird Cat" — expect the FAIL verdict.
 6. Set fraud caps for launch day (`HOTLINE_DAILY_CALL_CAP` sized to
    the credit you are willing to burn; keep $3 reserve, see below).
 7. Decide fixture vs live verdicts for judging: live needs
@@ -155,8 +178,8 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 - [ ] README with architecture + how to run (this file)
 - [ ] Demo video **< 3 minutes**, live phone call in the **first 15
       seconds**, verdict audible, numbers shown
-- [ ] Working phone number **and** browser door (chat at minimum;
-      Voice SDK call if wired) for judges
+- [ ] Working phone number **and** browser door (chat works;
+      Voice SDK call wired in code, needs API key + TwiML App)
 - [ ] Devpost entry: problem, deterministic-engine differentiator
       (LLM never invents numbers), Twilio products used
       (Voice, Conversation Relay, Voice JS SDK)
@@ -166,11 +189,14 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 
 ## Blockers / untested paths
 
-- **Promo code pending** — no number, no Relay, no browser calling
-  until the account upgrade it enables. Nothing here spends money.
+- **Browser calling needs console setup** — Standard API key +
+  TwiML App created in Twilio Console and the four `TWILIO_*` env
+  vars set on the host (step 5 above). Until then `/token` returns
+  501 and the page's call button stays disabled; chat still works.
 - **Untested live:** Conversation Relay protocol against real Twilio
   (message/attribute shapes are from the documented protocol shape,
-  not a live call), Voice JS SDK page, `/token` minting (501 stub),
+  not a live call), Voice JS SDK call end-to-end (`/token` JWT shape
+  and signature are unit-tested against the documented format),
   LLM providers (no keys used; endpoints/models env-overridable),
   live CoinGecko mode through this wrapper (agent's live mode itself
   was proven in its own project; this wrapper defaults to fixtures).

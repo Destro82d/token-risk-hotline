@@ -262,3 +262,118 @@ class WebSocketFramingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+MOCK_TOKEN_ENV = {
+    "TWILIO_ACCOUNT_SID": "AC" + "0" * 32,
+    "TWILIO_API_KEY_SID": "SK" + "1" * 32,
+    "TWILIO_API_KEY_SECRET": "mock-secret-for-tests-only",
+    "TWILIO_TWIML_APP_SID": "AP" + "2" * 32,
+}
+
+
+def _b64url_decode(segment):
+    return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+
+
+class VoiceTokenTests(unittest.TestCase):
+    def test_jwt_structure_grants_and_signature(self):
+        token, identity, ttl = relay_server.mint_voice_token(
+            environ=dict(MOCK_TOKEN_ENV), now=1_700_000_000)
+        header_b64, payload_b64, signature_b64 = token.split(".")
+        header = json.loads(_b64url_decode(header_b64))
+        payload = json.loads(_b64url_decode(payload_b64))
+        self.assertEqual(header, {"typ": "JWT", "alg": "HS256",
+                                  "cty": "twilio-fpa;v=1"})
+        self.assertEqual(payload["iss"], MOCK_TOKEN_ENV["TWILIO_API_KEY_SID"])
+        self.assertEqual(payload["sub"], MOCK_TOKEN_ENV["TWILIO_ACCOUNT_SID"])
+        self.assertEqual(payload["jti"],
+                         MOCK_TOKEN_ENV["TWILIO_API_KEY_SID"] + "-1700000000")
+        self.assertEqual(ttl, 3600)
+        self.assertEqual(payload["exp"] - payload["iat"], 3600)
+        self.assertRegex(identity, r"^[A-Za-z0-9_]+$")
+        self.assertEqual(payload["grants"]["identity"], identity)
+        voice = payload["grants"]["voice"]
+        self.assertEqual(voice["incoming"], {"allow": True})
+        self.assertEqual(voice["outgoing"]["application_sid"],
+                         MOCK_TOKEN_ENV["TWILIO_TWIML_APP_SID"])
+        expected = hmac.new(
+            MOCK_TOKEN_ENV["TWILIO_API_KEY_SECRET"].encode(),
+            (header_b64 + "." + payload_b64).encode(),
+            hashlib.sha256).digest()
+        self.assertTrue(hmac.compare_digest(
+            _b64url_decode(signature_b64), expected))
+        # Secret never appears in the token itself.
+        self.assertNotIn(MOCK_TOKEN_ENV["TWILIO_API_KEY_SECRET"], token)
+
+    def test_identity_random_per_session(self):
+        _, first, _ = relay_server.mint_voice_token(environ=dict(MOCK_TOKEN_ENV))
+        _, second, _ = relay_server.mint_voice_token(environ=dict(MOCK_TOKEN_ENV))
+        self.assertNotEqual(first, second)
+
+    def test_missing_env_raises_with_names(self):
+        with self.assertRaises(KeyError) as ctx:
+            relay_server.mint_voice_token(environ={})
+        for name in relay_server.TOKEN_ENV_VARS:
+            self.assertIn(name, str(ctx.exception))
+
+
+class TokenEndpointTests(unittest.TestCase):
+    """Real HTTP round-trip on an ephemeral port, mock env only."""
+
+    def _serve(self, env):
+        import threading
+        import urllib.request
+        from unittest import mock
+        patcher = mock.patch.dict(os.environ, env, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in relay_server.TOKEN_ENV_VARS:
+            if name not in env:
+                os.environ.pop(name, None)
+        if True:
+            server = relay_server.HotlineServer(
+                ("127.0.0.1", 0), relay_server.Handler,
+                guard=fraud.FraudGuard(config=fraud.FraudConfig(environ={})),
+                llm=llm_chain.LLMChain(environ={}))
+            thread = threading.Thread(target=server.serve_forever,
+                                      daemon=True)
+            thread.start()
+            return server, urllib.request
+
+    def _get_token(self, server, urllib_request):
+        url = f"http://127.0.0.1:{server.server_address[1]}/token"
+        try:
+            with urllib_request.urlopen(url, timeout=5) as res:
+                return res.status, json.loads(res.read()), res.headers
+        except urllib_request.HTTPError as err:
+            return err.code, json.loads(err.read()), err.headers
+
+    def test_token_endpoint_mints_and_rate_limits(self):
+        env = dict(MOCK_TOKEN_ENV)
+        env["HOTLINE_TOKEN_PER_IP_PER_HOUR"] = "1"
+        server, urllib_request = self._serve(env)
+        try:
+            status, body, headers = self._get_token(server, urllib_request)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["expires_in"], 3600)
+            self.assertEqual(len(body["token"].split(".")), 3)
+            self.assertEqual(headers.get("Cache-Control"), "no-store")
+            status, body, _ = self._get_token(server, urllib_request)
+            self.assertEqual(status, 429)
+            self.assertEqual(body["error"], "rate_limited")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_token_endpoint_501_when_unconfigured(self):
+        server, urllib_request = self._serve({})
+        try:
+            status, body, _ = self._get_token(server, urllib_request)
+            self.assertEqual(status, 501)
+            self.assertEqual(body["error"], "not_configured")
+            self.assertEqual(sorted(body["missing_env"]),
+                             sorted(relay_server.TOKEN_ENV_VARS))
+        finally:
+            server.shutdown()
+            server.server_close()

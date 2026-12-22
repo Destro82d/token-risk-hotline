@@ -5,12 +5,14 @@ One port serves:
   POST /twiml    ConversationRelay TwiML (wss URL from env)
   WS   /relay    Conversation Relay WebSocket (RFC 6455, hand-rolled)
   POST /chat     text-chat fallback for judges/demo (no telephony)
-  GET  /token    Voice JS SDK token stub (501 until promo upgrade)
+  GET  /token    Voice JS SDK access token (HS256 JWT, 1h TTL)
   GET  /health   liveness + mode
   GET  /         browser_call.html
 
 No Twilio account, number or spend is needed to run this: /chat works
-today in fixture mode. Relay protocol handling lives in RelaySession,
+today in fixture mode; /token mints browser-call tokens only when the
+TWILIO_* browser-call env vars are set (501 otherwise). Relay protocol
+handling lives in RelaySession,
 transport-agnostic so tests drive it with a fake transport.
 
 Optional deps (NOT required, do not pip install for the core):
@@ -33,7 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from xml.sax.saxutils import escape as xml_escape
 
-from fraud import FraudGuard, log_event
+from fraud import FraudGuard, RateLimiter, log_event
 from llm_chain import LLMChain
 from verdict import get_verdict
 
@@ -219,6 +221,61 @@ def validate_twilio_signature(url, params, signature, auth_token):
     return hmac.compare_digest(expected, signature)
 
 
+
+# ---------------------------------------------------------------------
+# Browser-call access tokens (Twilio Voice JS SDK)
+# ---------------------------------------------------------------------
+
+TOKEN_TTL_SECONDS = 3600
+TOKEN_ENV_VARS = ("TWILIO_ACCOUNT_SID", "TWILIO_API_KEY_SID",
+                  "TWILIO_API_KEY_SECRET", "TWILIO_TWIML_APP_SID")
+
+
+def _b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def mint_voice_token(environ=None, identity=None, now=None):
+    """Mint a Twilio Voice access-token JWT (HS256, stdlib only).
+
+    Header/payload shape per Twilio Access Token docs: cty
+    "twilio-fpa;v=1", iss = API key SID, sub = account SID,
+    jti = "<api_key_sid>-<issued_at>", grants.identity plus
+    grants.voice incoming allow + outgoing application_sid.
+    Signed with the API key secret (never the auth token).
+    Returns (jwt, identity, ttl). Raises KeyError listing missing
+    env vars. Identity is random per session, alphanumeric +
+    underscore only (Voice identity charset)."""
+    env = environ if environ is not None else os.environ
+    missing = [name for name in TOKEN_ENV_VARS if not env.get(name)]
+    if missing:
+        raise KeyError(",".join(missing))
+    issued = int(now if now is not None else time.time())
+    identity = identity or ("caller_" + uuid.uuid4().hex[:16])
+    header = {"typ": "JWT", "alg": "HS256", "cty": "twilio-fpa;v=1"}
+    payload = {
+        "jti": f"{env['TWILIO_API_KEY_SID']}-{issued}",
+        "iss": env["TWILIO_API_KEY_SID"],
+        "sub": env["TWILIO_ACCOUNT_SID"],
+        "iat": issued,
+        "exp": issued + TOKEN_TTL_SECONDS,
+        "grants": {
+            "identity": identity,
+            "voice": {
+                "incoming": {"allow": True},
+                "outgoing": {
+                    "application_sid": env["TWILIO_TWIML_APP_SID"]},
+            },
+        },
+    }
+    signing_input = ".".join(
+        _b64url(json.dumps(part, separators=(",", ":")).encode())
+        for part in (header, payload))
+    signature = hmac.new(env["TWILIO_API_KEY_SECRET"].encode(),
+                         signing_input.encode(), hashlib.sha256).digest()
+    return signing_input + "." + _b64url(signature), identity, TOKEN_TTL_SECONDS
+
+
 # ---------------------------------------------------------------------
 # RFC 6455 WebSocket framing (server side, stdlib only)
 # ---------------------------------------------------------------------
@@ -298,6 +355,12 @@ class HotlineServer(ThreadingHTTPServer):
         self.llm = llm if llm is not None else LLMChain()
         self.chat_sessions = {}
         self.chat_lock = threading.Lock()
+        try:
+            token_limit = int(os.environ.get(
+                "HOTLINE_TOKEN_PER_IP_PER_HOUR", "") or 20)
+        except ValueError:
+            token_limit = 20
+        self.token_limiter = RateLimiter(token_limit, window_seconds=3600)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -308,11 +371,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # -- plumbing ----------------------------------------------------
-    def _send(self, code, body, content_type="application/json"):
+    def _send(self, code, body, content_type="application/json", headers=None):
         data = body.encode() if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -328,6 +393,8 @@ class Handler(BaseHTTPRequestHandler):
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
                 {"status": "ok", "verdict_mode": mode,
+                 "browser_call": all(os.environ.get(n)
+                                     for n in TOKEN_ENV_VARS),
                  "llm_providers": [p["name"] for p in self.server.llm.providers]}))
         elif self.path in ("/", "/browser_call.html"):
             page = Path(__file__).with_name("browser_call.html")
@@ -336,15 +403,44 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(404, json.dumps({"error": "page not found"}))
         elif self.path == "/token":
-            # Voice JS SDK access-token stub. Real tokens need a Twilio
-            # API key/secret + TwiML App, which need the promo upgrade.
-            self._send(501, json.dumps({
-                "error": "not_configured",
-                "detail": "Browser calling needs TWILIO_API_KEY, "
-                          "TWILIO_API_SECRET and TWILIO_TWIML_APP_SID "
-                          "after the promo upgrade. Use /chat meanwhile."}))
+            self._handle_token()
         else:
             self._send(404, json.dumps({"error": "not found"}))
+
+
+    def _client_ip(self):
+        # Behind Railway's proxy the real client is the first
+        # X-Forwarded-For hop; direct/local runs fall back to socket.
+        forwarded = self.headers.get("X-Forwarded-For", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+        return self.client_address[0]
+
+    def _handle_token(self):
+        ip = self._client_ip()
+        if not self.server.token_limiter.allow("token:" + ip):
+            log_event("token_rate_limited", ip,
+                      self.server.guard.config.hash_salt)
+            self._send(429, json.dumps(
+                {"error": "rate_limited",
+                 "detail": "Too many token requests. Try again later."}),
+                headers={"Cache-Control": "no-store"})
+            return
+        try:
+            token, identity, ttl = mint_voice_token()
+        except KeyError as exc:
+            self._send(501, json.dumps({
+                "error": "not_configured",
+                "missing_env": str(exc).strip("'").split(","),
+                "detail": "Browser calling needs a Twilio API key + "
+                          "TwiML App; see README. Use /chat meanwhile."}),
+                headers={"Cache-Control": "no-store"})
+            return
+        log_event("token_minted", identity,
+                  self.server.guard.config.hash_salt)
+        self._send(200, json.dumps({"token": token, "identity": identity,
+                                    "expires_in": ttl}),
+                   headers={"Cache-Control": "no-store"})
 
     def do_POST(self):
         if self.path == "/twiml":

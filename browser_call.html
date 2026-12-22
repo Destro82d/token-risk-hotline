@@ -32,21 +32,18 @@ token address. This is a risk screen, not financial advice.</p>
 <p class="note">Talks to <code>POST /chat</code> on relay_server.py —
 the judge/demo fallback door that needs no phone number.</p>
 
-<h2>Browser voice call (skeleton — needs promo upgrade)</h2>
-<p class="note">STATUS: not wired. Browser calling needs a Twilio API
-key/secret and a TwiML App (created after the promo-code upgrade) plus a
-real <code>/token</code> endpoint minting Voice JS SDK access tokens.
-The server currently returns 501 from <code>/token</code> on purpose.
-No secrets ever live in this page.</p>
-<button id="call-btn" disabled>Call the hotline (coming after upgrade)</button>
+<h2>Browser voice call</h2>
+<p class="note">Talk to the same agent from this page — no phone number
+needed. Your browser will ask for microphone permission. The call goes
+through Twilio Voice to the hotline's Conversation Relay agent.
+No secrets live in this page; the server mints a short-lived token.</p>
+<button id="call-btn" disabled>Call the hotline</button>
 <button id="hangup-btn" disabled>Hang up</button>
-<p id="call-status" class="note">Voice SDK not loaded.</p>
+<p id="call-status" class="note">Checking browser calling…</p>
 
-<!-- Verify the current Voice JS SDK release URL in Twilio docs at wiring
-     time; pin an exact version then. Placeholder below is NOT loaded
-     until /token is real, to avoid a dead dependency in demo mode.
-<script src="https://media.twiliocdn.com/sdk/js/client/releases/2.x/twilio.min.js"></script>
--->
+<!-- Twilio Voice JS SDK 2.x is no longer hosted on Twilio's own CDN;
+     pinned release served from jsDelivr's npm mirror. -->
+<script src="https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.19.2/dist/twilio.min.js"></script>
 <script>
 "use strict";
 // ---- Text chat: fully working against /chat ----
@@ -77,31 +74,85 @@ document.getElementById("chat-form").addEventListener("submit", async (e) => {
   }
 });
 
-// ---- Voice skeleton: enable only after /token is implemented ----
-// Planned flow (Twilio Voice JS SDK v2):
-//   const {token} = await (await fetch("/token")).json();
-//   const device = new Twilio.Device(token);
-//   await device.register();
-//   const call = await device.connect();  // TwiML App -> POST /twiml
-//   hangup: call.disconnect();
-// The TwiML App's voice URL points at this server's /twiml, which
-// returns the same ConversationRelay TwiML as the phone number, so
-// browser and PSTN callers share one RelaySession code path.
-async function probeTokenEndpoint() {
-  const status = document.getElementById("call-status");
+// ---- Browser voice call: Twilio Voice JS SDK v2 ----
+// Flow: GET /token (server mints 1h JWT) -> new Twilio.Device(token)
+// -> device.connect() -> TwiML App voice URL POST /twiml on this
+// server -> ConversationRelay TwiML -> same RelaySession as PSTN.
+const callBtn = document.getElementById("call-btn");
+const hangupBtn = document.getElementById("hangup-btn");
+const callStatus = document.getElementById("call-status");
+let device = null;
+let activeCall = null;
+
+function setCallUi(state, message) {
+  callStatus.textContent = message;
+  callBtn.disabled = state !== "ready";
+  hangupBtn.disabled = state !== "in-call" && state !== "connecting";
+}
+
+async function fetchToken() {
+  const res = await fetch("/token");
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    throw new Error(data.detail || data.error || ("token HTTP " + res.status));
+  }
+  return data.token;
+}
+
+async function initDevice() {
+  if (!window.Twilio || !Twilio.Device) {
+    setCallUi("off", "Voice SDK failed to load. Text chat above works.");
+    return;
+  }
   try {
-    const res = await fetch("/token");
-    if (res.ok) {
-      status.textContent = "Token endpoint live; load Voice SDK to enable calling.";
-      document.getElementById("call-btn").disabled = false;
-    } else {
-      status.textContent = "Browser calling not configured yet (needs promo upgrade). Text chat above works.";
-    }
+    const token = await fetchToken();
+    device = new Twilio.Device(token, { logLevel: "error" });
+    device.on("tokenWillExpire", async () => {
+      try { device.updateToken(await fetchToken()); } catch (err) { /* next call re-inits */ }
+    });
+    device.on("error", (err) => {
+      setCallUi(device ? "ready" : "off",
+                "Call error: " + (err.message || err.code || err));
+    });
+    await device.register();
+    setCallUi("ready", "Ready. Tap Call, allow the microphone, then say a token name.");
   } catch (err) {
-    status.textContent = "Server unreachable.";
+    setCallUi("off", "Browser calling not configured yet (" + err.message +
+                     "). Text chat above works.");
   }
 }
-probeTokenEndpoint();
+
+callBtn.addEventListener("click", async () => {
+  try {
+    if (!device) await initDevice();
+    if (!device) return;
+    setCallUi("connecting", "Connecting… allow microphone access if asked.");
+    activeCall = await device.connect();
+    activeCall.on("accept", () =>
+      setCallUi("in-call", "Connected. Say: check Weird Cat."));
+    activeCall.on("disconnect", () => {
+      activeCall = null;
+      setCallUi("ready", "Call ended. Tap Call to ring again.");
+    });
+    activeCall.on("error", (err) => {
+      activeCall = null;
+      setCallUi("ready", "Call error: " + (err.message || err.code || err));
+    });
+    activeCall.on("cancel", () => {
+      activeCall = null;
+      setCallUi("ready", "Call cancelled.");
+    });
+  } catch (err) {
+    setCallUi("ready", "Could not start call: " + err.message);
+  }
+});
+
+hangupBtn.addEventListener("click", () => {
+  if (activeCall) activeCall.disconnect();
+  else if (device) device.disconnectAll();
+});
+
+initDevice();
 </script>
 </body>
 </html>
