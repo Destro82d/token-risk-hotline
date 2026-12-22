@@ -142,7 +142,7 @@ class RelaySession:
                     "Please try again later. Goodbye.")
             log_event("call_setup", self.caller_id,
                       self.guard.config.hash_salt)
-            return ([{"type": "language", "ttsLanguage": "en-IN",
+            return ([{"type": "language", "ttsLanguage": "en-US",
                       "transcriptionLanguage": "en-US"}]
                     + text_tokens(GREETING))
         if self.ended:
@@ -204,7 +204,7 @@ def build_twiml(wss_url, greeting=GREETING):
         "<Response><Connect>"
         f'<ConversationRelay url="{xml_escape(wss_url, {chr(34): "&quot;"})}" '
         f'welcomeGreeting="{xml_escape(greeting, {chr(34): "&quot;"})}" '
-        'language="en-IN" hints="check, token, Solana, Weird Cat" interruptible="true" />'
+        'language="en-US" hints="check, token, Solana, Weird Cat" interruptible="true" />'
         "</Connect></Response>"
     )
 
@@ -392,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "en-in", "verdict_mode": mode,
+                {"status": "ok", "build": "sigfix2-hints", "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
                  "llm_providers": [p["name"] for p in self.server.llm.providers]}))
