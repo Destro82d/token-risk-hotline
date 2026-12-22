@@ -52,15 +52,17 @@ const log = document.getElementById("log");
 function addLine(text, cls) {
   const p = document.createElement("p");
   p.className = cls; p.textContent = text; log.appendChild(p);
+  return p;
 }
-addLine("Welcome to the token risk hotline. Say a token name like Solana, " +
-        "Funny Money, Weird Cat, or Ant.", "bot");
+addLine("Welcome to the Token Risk Hotline. Try: check Weird Cat — " +
+        "or Solana, Funny Money, Ant.", "bot");
 document.getElementById("chat-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = document.getElementById("chat-input");
   const message = input.value.trim();
   if (!message) return;
   addLine(message, "you"); input.value = "";
+  const pending = addLine("Checking…", "bot");
   try {
     const res = await fetch("/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
@@ -68,9 +70,10 @@ document.getElementById("chat-form").addEventListener("submit", async (e) => {
     });
     const data = await res.json();
     sessionId = data.session_id || sessionId;
-    addLine(data.reply || data.error || "No reply.", "bot");
+    pending.textContent = data.reply || data.error || "No reply.";
   } catch (err) {
-    addLine("Could not reach the hotline server. Is relay_server.py running?", "bot");
+    pending.textContent =
+      "Could not reach the hotline server. Is relay_server.py running?";
   }
 });
 

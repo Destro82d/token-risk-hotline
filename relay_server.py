@@ -37,17 +37,28 @@ from xml.sax.saxutils import escape as xml_escape
 
 from fraud import FraudGuard, RateLimiter, log_event
 from llm_chain import LLMChain
-from verdict import get_verdict
+from verdict import cache_stats, display_name_for, get_verdict, warm_cache
 
-GREETING = ("Welcome to the token risk hotline. Say a token name like "
-            "Solana, Funny Money, Weird Cat, or Ant, or paste a Solana "
-            "token address in the chat. I give a pass, caution, or fail "
-            "verdict with the numbers behind it.")
-HELP = ("Say a demo token name, Solana, Funny Money, Weird Cat, or Ant, "
-        "and I will check it. Say repeat to hear the last verdict again. "
-        "Press 1 to repeat, 2 for help, or say goodbye to end.")
-GOODBYE = "Thanks for calling. Stay safe out there. Goodbye."
+GREETING = ("Welcome to the Token Risk Hotline. Say, check Weird Cat, "
+            "or name any Solana token, and I will give you a pass, "
+            "caution, or fail verdict with the numbers behind it. "
+            "Say help anytime.")
+HELP = ("Try saying, check Solana, check Funny Money, check Weird Cat, "
+        "or check Ant. You can also paste a Solana token address in "
+        "the chat. Say repeat to hear the last verdict again, press 1 "
+        "to repeat, 2 for help, or say goodbye to end.")
+GOODBYE = ("Thanks for calling the Token Risk Hotline. Check before "
+           "you ape. Goodbye.")
 LIMIT = "We have reached the limit for this call. Please call back later. Goodbye."
+# Spoken while a live verdict fetches, so the caller never sits in
+# silence. Filler announces the token name, so a mishearing can be
+# interrupted before the verdict lands.
+PROGRESS = "Still checking the liquidity and holders. One moment."
+# Recognition hints for Conversation Relay STT (en-US kept): demo
+# names, verdict words, and control phrases bias transcription.
+HINTS = ("check, token, Solana, Funny Money, Weird Cat, Ant, "
+         "pass, caution, fail, liquidity, holders, repeat, help, "
+         "goodbye, yes, no")
 
 
 def split_sentences(text):
@@ -66,11 +77,15 @@ class RelaySession:
     """One call's state machine. handle_message(dict) -> [dict, ...]."""
 
     def __init__(self, guard=None, llm=None, verdict_fn=get_verdict,
-                 clock=time.monotonic):
+                 clock=time.monotonic, emit=None):
         self.guard = guard or FraudGuard()
         self.llm = llm if llm is not None else LLMChain()
         self.verdict_fn = verdict_fn
         self.clock = clock
+        # emit(list_of_relay_messages): immediate-send callback for
+        # filler/progress speech during a slow verdict fetch. None in
+        # chat/tests, where filler is prepended to the reply instead.
+        self.emit = emit
         self.call_sid = None
         self.caller_id = None
         self.custom = {}
@@ -78,6 +93,9 @@ class RelaySession:
         self.started_at = clock()
         self.last_activity = clock()
         self.last_script = None
+        self.last_meta = {}
+        self.pending_candidate = None
+        self.unknown_streak = 0
         self.ended = False
         self.blocked = False
 
@@ -94,25 +112,83 @@ class RelaySession:
             self.started_at, self.turns, now=self.clock())
         return exceeded
 
+    def _check_token(self, query):
+        """Verdict with spoken filler first: caller hears progress
+        immediately, plus a still-checking line if the fetch runs
+        long. Filler is never part of the repeatable verdict script."""
+        name = display_name_for(query)
+        filler = (f"Checking {name} now. " if name
+                  else "Checking that token now. ")
+        prefix = []
+        progress_timer = None
+        if self.emit is not None:
+            self.emit([{"type": "text", "token": filler, "last": False}])
+
+            def _progress():
+                try:
+                    self.emit([{"type": "text", "token": PROGRESS + " ",
+                                "last": False}])
+                except Exception:
+                    pass
+            progress_timer = threading.Timer(3.5, _progress)
+            progress_timer.daemon = True
+            progress_timer.start()
+        else:
+            prefix = [{"type": "text", "token": filler, "last": False}]
+        try:
+            result = self.verdict_fn(query)
+        finally:
+            if progress_timer is not None:
+                progress_timer.cancel()
+        self.last_meta = {"cached": result.get("cached"),
+                          "latency_ms": result.get("latency_ms"),
+                          "verdict": result.get("verdict")}
+        # Medium-confidence fuzzy match: confirm, never guess.
+        candidate = result.get("candidate")
+        if result.get("needs_clarification") and candidate:
+            self.pending_candidate = candidate
+            script = (f"Did you mean {candidate['name']}? "
+                      "Say yes to check it, or say another token name.")
+            self.last_script = script
+            return prefix + text_tokens(script)
+        script = result["spoken_script"]
+        if not result.get("needs_clarification"):
+            self.unknown_streak = 0
+            script = self.llm.rephrase_verdict(
+                script, result["verdict"].title())
+            script += " Say another token name, or say goodbye."
+        self.last_script = script
+        log_event("verdict", self.caller_id,
+                  self.guard.config.hash_salt,
+                  verdict=result["verdict"], score=result.get("score"),
+                  mode=result.get("mode"), cached=result.get("cached"),
+                  latency_ms=result.get("latency_ms"))
+        return prefix + text_tokens(script)
+
     def _answer(self, text):
+        self.last_meta = {}
+        if not (text or "").strip():
+            return text_tokens(
+                "I did not hear anything. Say, check Weird Cat, or "
+                "say help.")
         intent = self.llm.extract_intent(text)
         kind = intent["intent"]
+        # Confirmation flow for a medium-confidence mishearing.
+        if self.pending_candidate and kind in ("yes", "no"):
+            candidate = self.pending_candidate
+            self.pending_candidate = None
+            if kind == "yes":
+                return self._check_token(candidate["alias"])
+            return text_tokens(
+                "No problem. Say a token name like Solana, Funny "
+                "Money, Weird Cat, or Ant.")
         if kind == "check_token":
-            result = self.verdict_fn(intent.get("token_query") or text)
-            script = result["spoken_script"]
-            if not result.get("needs_clarification"):
-                script = self.llm.rephrase_verdict(
-                    script, result["verdict"].title())
-                script += " Say another token name, or say goodbye."
-            self.last_script = script
-            log_event("verdict", self.caller_id,
-                      self.guard.config.hash_salt,
-                      verdict=result["verdict"], score=result.get("score"),
-                      mode=result.get("mode"))
-            return text_tokens(script)
+            self.pending_candidate = None
+            return self._check_token(intent.get("token_query") or text)
         if kind == "repeat":
             return text_tokens(self.last_script or GREETING)
         if kind == "help":
+            self.unknown_streak = 0
             return text_tokens(HELP)
         if kind in ("goodbye", "no"):
             return self._end(GOODBYE)
@@ -120,9 +196,13 @@ class RelaySession:
             return text_tokens(
                 "Great. Which token should I check? Say Solana, Funny "
                 "Money, Weird Cat, or Ant.")
+        self.unknown_streak += 1
+        if self.unknown_streak >= 2:
+            self.unknown_streak = 0
+            return text_tokens(
+                "Let me make it easy. " + HELP)
         return text_tokens(
-            "I did not catch that. Say a token name like Solana or "
-            "Weird Cat, or say help.")
+            "I did not catch that. Say, check Weird Cat, or say help.")
 
     # -- Relay protocol ----------------------------------------------
     def handle_message(self, msg):
@@ -142,9 +222,10 @@ class RelaySession:
                     "Please try again later. Goodbye.")
             log_event("call_setup", self.caller_id,
                       self.guard.config.hash_salt)
-            return ([{"type": "language", "ttsLanguage": "en-US",
-                      "transcriptionLanguage": "en-US"}]
-                    + text_tokens(GREETING))
+            # No greeting here: the TwiML welcomeGreeting already
+            # speaks it; repeating it would double-greet every call.
+            return [{"type": "language", "ttsLanguage": "en-US",
+                     "transcriptionLanguage": "en-US"}]
         if self.ended:
             return []
         if mtype == "prompt":
@@ -184,7 +265,10 @@ class RelaySession:
             log_event("relay_error", self.caller_id,
                       self.guard.config.hash_salt,
                       description=str(msg.get("description", ""))[:200])
-            return []
+            # Recover out loud once instead of dead air.
+            return text_tokens(
+                "Sorry, I hit a snag there. Say a token name like "
+                "Weird Cat, and I will check it.")
         return []  # unknown message types are ignored, never fatal
 
     def idle_expired(self, now=None):
@@ -204,7 +288,8 @@ def build_twiml(wss_url, greeting=GREETING):
         "<Response><Connect>"
         f'<ConversationRelay url="{xml_escape(wss_url, {chr(34): "&quot;"})}" '
         f'welcomeGreeting="{xml_escape(greeting, {chr(34): "&quot;"})}" '
-        'language="en-US" hints="check, token, Solana, Weird Cat" interruptible="true" />'
+        f'language="en-US" hints="{xml_escape(HINTS)}" '
+        'interruptible="true" />'
         "</Connect></Response>"
     )
 
@@ -392,9 +477,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "sigfix2-hints", "verdict_mode": mode,
+                {"status": "ok", "build": "pass1-filler-fuzzy-cache",
+                 "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
+                 "verdict_cache": cache_stats(),
                  "llm_providers": [p["name"] for p in self.server.llm.providers]}))
         elif self.path in ("/", "/browser_call.html"):
             page = Path(__file__).with_name("browser_call.html")
@@ -516,13 +603,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         session.turns += 1
         session.last_activity = session.clock()
+        started = time.monotonic()
         if session._check_limits():
             reply = LIMIT
         else:
             outgoing = session._answer(message)
             reply = "".join(m.get("token", "") for m in outgoing
                             if m.get("type") == "text").strip()
-        self._send(200, json.dumps({"session_id": session_id, "reply": reply}))
+        self._send(200, json.dumps({
+            "session_id": session_id, "reply": reply,
+            "latency_ms": round((time.monotonic() - started) * 1000),
+            "cached": session.last_meta.get("cached")}))
 
     # -- WebSocket upgrade ---------------------------------------------
     def do_GET_ws(self):  # pragma: no cover - live socket path, untested
@@ -536,7 +627,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Sec-WebSocket-Accept", ws_accept_key(key))
         self.end_headers()
         self.close_connection = True
-        session = RelaySession(guard=self.server.guard, llm=self.server.llm)
+        send_lock = threading.Lock()
+
+        def emit(messages):
+            # Filler/progress speech from the verdict path (and its
+            # progress timer thread) sends immediately, not after
+            # the fetch completes.
+            with send_lock:
+                for out in messages:
+                    self.connection.sendall(
+                        ws_encode_frame(json.dumps(out)))
+
+        session = RelaySession(guard=self.server.guard, llm=self.server.llm,
+                               emit=emit)
         self.connection.settimeout(
             self.server.guard.config.idle_timeout_seconds)
         buffer = b""
@@ -569,9 +672,7 @@ class Handler(BaseHTTPRequestHandler):
                             fragments = b""
                             continue
                         fragments = b""
-                        for out in session.handle_message(msg):
-                            self.connection.sendall(
-                                ws_encode_frame(json.dumps(out)))
+                        emit(session.handle_message(msg))
         except (socket.timeout, ConnectionError, ValueError):
             log_event("ws_closed", session.caller_id,
                       self.server.guard.config.hash_salt)
@@ -595,6 +696,11 @@ def main():
     host = os.environ.get("HOTLINE_HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
     server = HotlineServer((host, port), Handler)
+    if os.environ.get("HOTLINE_WARM_CACHE", "1") != "0":
+        # First judge call should hit a warm verdict cache, not a
+        # cold multi-second live fetch. Background, best-effort.
+        threading.Thread(target=warm_cache, daemon=True,
+                         name="warm-verdict-cache").start()
     print(f"token hotline on http://{host}:{port} "
           f"(chat at /, health at /health, relay ws at /relay)")
     try:

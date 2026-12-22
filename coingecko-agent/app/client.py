@@ -79,7 +79,14 @@ def validate_solana_address(address, label="token address"):
 class LiveClient:
     """Calls the real CoinGecko Pro API."""
 
-    def __init__(self, api_key=None):
+    def __init__(self, api_key=None, timeout=None):
+        # Voice budget: a hung endpoint must fail into "not reported"
+        # facts within seconds, never leave a caller in silence.
+        try:
+            self.timeout = float(timeout or os.environ.get(
+                "COINGECKO_TIMEOUT_SECONDS") or 8)
+        except ValueError:
+            self.timeout = 8.0
         self.api_key = api_key or os.environ.get("COINGECKO_API_KEY", "")
         if not self.api_key:
             raise CoinGeckoError(
@@ -94,7 +101,7 @@ class LiveClient:
         req.add_header("x-cg-pro-api-key", self.api_key)
         req.add_header("Accept", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")

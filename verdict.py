@@ -19,10 +19,14 @@ Unknown or ambiguous input returns a spoken clarification prompt.
 This module never guesses which token a caller meant.
 """
 import argparse
+import copy
+import difflib
 import json
 import os
 import re
 import sys
+import threading
+import time
 from pathlib import Path
 
 # Solana base58 alphabet excludes 0, O, I and l. Length 32-44 chars;
@@ -49,6 +53,29 @@ CLARIFICATION = (
     "Please say a demo token name like Solana, Funny Money, Weird Cat, "
     "or Ant, or paste the full Solana token address in the chat box."
 )
+
+# Canonical spoken names for the demo aliases (filler + confirmation).
+ALIAS_DISPLAY = {
+    "solana": "Solana", "sol": "Solana", "wsol": "Solana",
+    "wrapped sol": "Solana", "funny money": "Funny Money",
+    "funny": "Funny Money", "weird cat": "Weird Cat",
+    "weirdcat": "Weird Cat", "ant": "Ant",
+}
+# Common speech-to-text mishearings (Indian-English accent included):
+# heard phrase -> canonical alias. Exact-phrase matches only, so these
+# never fire on unrelated sentences.
+MISHEARINGS = {
+    "salana": "solana", "solano": "solana", "so lana": "solana",
+    "sol anna": "solana", "soul ana": "solana", "solana coin": "solana",
+    "wired cat": "weird cat", "word cat": "weird cat",
+    "weird cad": "weird cat", "weird cut": "weird cat",
+    "fanny money": "funny money", "funny mony": "funny money",
+    "funny mani": "funny money", "honey money": "funny money",
+    "aunt": "ant", "and": "ant", "end": "ant",
+}
+_FILLER_WORDS = {"check", "please", "token", "coin", "what", "about",
+                 "is", "how", "risky", "the", "a", "an", "for", "me",
+                 "tell", "give", "verdict", "on", "of"}
 
 _agent = None
 
@@ -132,7 +159,66 @@ def resolve_token(query):
         return next(iter(hits)), "alias"
     if len(hits) > 1:
         return None, "ambiguous"
+    # 3. Known STT mishearings as a whole phrase ("check wired cat").
+    stripped = _strip_fillers(norm)
+    if stripped in MISHEARINGS:
+        return ALIASES[MISHEARINGS[stripped]], "mishearing"
+    for heard, canonical in MISHEARINGS.items():
+        if len(heard) > 3 and re.search(r"\b" + re.escape(heard) + r"\b", norm):
+            return ALIASES[canonical], "mishearing"
+    # 4. High-confidence fuzzy match only; medium confidence is left
+    # for the caller-confirmation flow (fuzzy_candidate), never guessed.
+    cand = fuzzy_candidate(query)
+    if cand and cand["confidence"] >= 0.86:
+        return cand["address"], "fuzzy"
     return None, "unknown"
+
+
+def _strip_fillers(norm):
+    return " ".join(w for w in norm.split() if w not in _FILLER_WORDS)
+
+
+def fuzzy_candidate(query):
+    """Best fuzzy demo-token match for a misheard name, or None.
+
+    Returns {address, name, alias, confidence}. Confidence >= 0.86 is
+    acted on directly (announced in the filler so the caller can
+    interrupt); 0.62-0.86 must be confirmed with the caller first.
+    Short names (ant/sol) are excluded: edit distance is meaningless
+    there, exact/mishearing rules cover them."""
+    if not query or not isinstance(query, str):
+        return None
+    stripped = _strip_fillers(_normalise(query))
+    if not stripped or len(stripped) < 4:
+        return None
+    words = stripped.split()
+    windows = {stripped}
+    for n in (1, 2):
+        for i in range(len(words) - n + 1):
+            windows.add(" ".join(words[i:i + n]))
+    best = None
+    for alias in ("solana", "funny money", "weird cat"):
+        for window in windows:
+            ratio = difflib.SequenceMatcher(None, window, alias).ratio()
+            if best is None or ratio > best["confidence"]:
+                best = {"address": ALIASES[alias],
+                        "name": ALIAS_DISPLAY[alias], "alias": alias,
+                        "confidence": round(ratio, 3)}
+    if best and best["confidence"] >= 0.62:
+        return best
+    return None
+
+
+def display_name_for(query):
+    """Spoken name for the checking filler, or None if unidentified."""
+    address, _how = resolve_token(query)
+    if address:
+        for alias, addr in ALIASES.items():
+            if addr == address and alias in ALIAS_DISPLAY:
+                return ALIAS_DISPLAY[alias]
+        return "that token"
+    cand = fuzzy_candidate(query)
+    return cand["name"] if cand else None
 
 
 def _spoken_money(value):
@@ -221,19 +307,83 @@ def _numbers_from_facts(facts):
     }
 
 
+# Verdict cache: judges/demo callers re-ask the same demo tokens, and
+# a live fetch takes seconds. TTL keeps numbers honest (default 5 min
+# live, 1 h fixture); per-key lock stops a stampede of duplicate
+# fetches when several callers ask at once.
+_cache = {}
+_cache_locks = {}
+_cache_guard = threading.Lock()
+
+
+def _cache_ttl(mode):
+    try:
+        return float(os.environ.get("HOTLINE_VERDICT_CACHE_SECONDS")
+                     or (300 if mode == "live" else 3600))
+    except ValueError:
+        return 300.0
+
+
+def cache_stats():
+    with _cache_guard:
+        return {"entries": len(_cache)}
+
+
 def get_verdict(query, mode=None):
     """Return a structured verdict dict for a token name or address.
 
     mode: "fixture", "live", or None (live iff COINGECKO_API_KEY set).
-    """
+    Successful verdicts are cached per (mode, address); clarification
+    results never are. Result carries cached + latency_ms."""
     if mode is None:
         mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
+    address, _how = resolve_token(query)
+    if address is None:
+        result = _get_verdict_uncached(query, mode)
+        result.update(cached=False, latency_ms=0)
+        return result
+    key = (mode, address)
+    with _cache_guard:
+        lock = _cache_locks.setdefault(key, threading.Lock())
+    with lock:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit[0] < _cache_ttl(mode):
+            result = copy.deepcopy(hit[1])
+            result.update(cached=True, latency_ms=0, matched_by=_how)
+            return result
+        started = time.monotonic()
+        result = _get_verdict_uncached(query, mode)
+        result["latency_ms"] = round((time.monotonic() - started) * 1000)
+        result["cached"] = False
+        if not result.get("needs_clarification"):
+            with _cache_guard:
+                _cache[key] = (time.monotonic(), copy.deepcopy(result))
+        return result
+
+
+def warm_cache(names=("Solana", "Funny Money", "Weird Cat", "Ant")):
+    """Pre-fetch demo verdicts so the first judge call is instant.
+    Best-effort: failures are swallowed, cache just stays cold."""
+    warmed = []
+    for name in names:
+        try:
+            result = get_verdict(name)
+            if not result.get("needs_clarification"):
+                warmed.append(name)
+        except Exception:
+            pass
+    return warmed
+
+
+def _get_verdict_uncached(query, mode):
     address, matched_by = resolve_token(query)
     if address is None:
+        cand = fuzzy_candidate(query) if matched_by == "unknown" else None
         return {
             "verdict": "UNKNOWN", "score": None, "needs_clarification": True,
             "reason": matched_by, "token_address": None, "name": None,
             "symbol": None, "top_reasons": [], "numbers": {},
+            "candidate": cand,
             "spoken_script": CLARIFICATION, "mode": mode,
         }
     agent = _load_agent()

@@ -19,7 +19,7 @@ import time
 import urllib.error
 import urllib.request
 
-from verdict import ADDRESS_RE, resolve_token
+from verdict import ADDRESS_RE, fuzzy_candidate, resolve_token
 
 PROVIDERS = [
     {   # NVIDIA NIM (OpenAI-compatible)
@@ -82,6 +82,10 @@ def parse_intent_rule(text):
     # "check X" / "what about X" with an unknown name: still a check
     # attempt; verdict.py will clarify rather than guess.
     if re.search(r"\b(check|about|token|coin)\b", low) and len(low.split()) >= 2:
+        return {"intent": "check_token", "token_query": raw, "source": "rule"}
+    # Bare misheard demo name ("wired cat", "salana"): treat as a
+    # check; verdict confirms medium-confidence matches out loud.
+    if len(low.split()) <= 4 and fuzzy_candidate(raw):
         return {"intent": "check_token", "token_query": raw, "source": "rule"}
     return {"intent": "unknown", "token_query": None, "source": "rule"}
 

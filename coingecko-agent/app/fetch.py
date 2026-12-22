@@ -5,6 +5,8 @@ Every fact carries the endpoint and field it came from. Derived figures
 API returns as null, or an endpoint that fails, becomes an explicit
 "not reported" fact — never a guessed number.
 """
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from .chain import fetch_chain
@@ -249,11 +251,14 @@ def fetch_token(client, address, as_of=None, chain_client=None):
     facts = []
     ctx = {"address": address, "as_of": as_of, "errors": [], "comparables": []}
 
+    _errors_lock = threading.Lock()
+
     def get(name, path, params=None):
         try:
             return client.get(path, params)
         except Exception as e:  # CoinGeckoError or fixture miss
-            ctx["errors"].append(f"{name}: {e}")
+            with _errors_lock:
+                ctx["errors"].append(f"{name}: {e}")
             return None
 
     price_ep = f"onchain/simple/networks/{NETWORK}/token_price/{address}"
@@ -261,12 +266,34 @@ def fetch_token(client, address, as_of=None, chain_client=None):
     token_ep = f"onchain/networks/{NETWORK}/tokens/{address}"
     holders_ep = f"onchain/networks/{NETWORK}/tokens/{address}/top_holders"
     pools_ep = f"onchain/networks/{NETWORK}/tokens/{address}/pools"
+    mega_ep = "onchain/pools/megafilter"
 
-    price_body = get("price", price_ep, {"include_market_cap": "true", "include_24hr_vol": "true"})
-    info_body = get("info", info_ep)
-    token_body = get("token", token_ep, {"include": "top_pools"})
-    holders_body = get("holders", holders_ep)
-    pools_body = get("pools", pools_ep, {"page": "1"})
+    # Voice latency: every independent call fires at once (5 CoinGecko
+    # endpoints + comparables + Solana RPC chain check) instead of
+    # sequentially. Same data, same facts — wall time drops from the
+    # sum of all calls to roughly the slowest one.
+    _pool = ThreadPoolExecutor(max_workers=8)
+    _futures = {
+        "price": _pool.submit(get, "price", price_ep,
+                              {"include_market_cap": "true",
+                               "include_24hr_vol": "true"}),
+        "info": _pool.submit(get, "info", info_ep),
+        "token": _pool.submit(get, "token", token_ep,
+                              {"include": "top_pools"}),
+        "holders": _pool.submit(get, "holders", holders_ep),
+        "pools": _pool.submit(get, "pools", pools_ep, {"page": "1"}),
+        "comparables": _pool.submit(
+            get, "comparables", mega_ep,
+            {"networks": NETWORK, "checks": "good_gt_score",
+             "sort": "h24_volume_usd_desc", "page": "1"}),
+    }
+    _chain_future = (_pool.submit(fetch_chain, chain_client, address)
+                     if chain_client is not None else None)
+    price_body = _futures["price"].result()
+    info_body = _futures["info"].result()
+    token_body = _futures["token"].result()
+    holders_body = _futures["holders"].result()
+    pools_body = _futures["pools"].result()
 
     info = _attrs(info_body)
     token = _attrs(token_body)
@@ -441,10 +468,8 @@ def fetch_token(client, address, as_of=None, chain_client=None):
                       "on main-pool reserve_in_usd (estimate, not a live quote)"))
 
     # Comparables: screened Solana pools with good GT Score (megafilter).
-    mega_ep = "onchain/pools/megafilter"
-    mega_body = get("comparables", mega_ep,
-                    {"networks": NETWORK, "checks": "good_gt_score",
-                     "sort": "h24_volume_usd_desc", "page": "1"})
+    # Fetched in parallel above; collected here.
+    mega_body = _futures["comparables"].result()
     # Comparables screen: pools under 7 days old are excluded — their 24h
     # change figures are computed off a near-zero base and mislead (observed
     # live: a same-day pool reporting a 2.6-billion-percent change).
@@ -500,7 +525,7 @@ def fetch_token(client, address, as_of=None, chain_client=None):
     ctx["chain"] = None
     ctx["chain_disagreements"] = []
     if chain_client is not None:
-        chain = fetch_chain(chain_client, address)
+        chain = _chain_future.result()
         ctx["chain"] = chain
         cg = {"mint_authority": info.get("mint_authority"),
               "freeze_authority": info.get("freeze_authority"),
@@ -515,6 +540,7 @@ def fetch_token(client, address, as_of=None, chain_client=None):
                           "unavailable", "chain check unavailable",
                           "Solana RPC: no chain client supplied"))
 
+    _pool.shutdown(wait=False)
     return facts, ctx
 
 

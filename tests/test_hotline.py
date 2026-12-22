@@ -171,8 +171,10 @@ class RelaySessionTests(unittest.TestCase):
                                 "from": "+919999999999",
                                 "customParameters": {}})
         self.assertEqual(out[0]["type"], "language")
-        self.assertIn("Welcome", spoken(out))
-        self.assertTrue(out[-1]["last"])
+        # Greeting is the TwiML welcomeGreeting; setup must not repeat it.
+        self.assertNotIn("Welcome", spoken(out))
+        self.assertIn("Welcome", relay_server.GREETING)
+        self.assertIn("check Weird Cat", relay_server.GREETING)
 
     def test_prompt_verdict_repeat_dtmf_goodbye(self):
         s = make_session()
@@ -213,6 +215,88 @@ class RelaySessionTests(unittest.TestCase):
         out = s.handle_message({"type": "prompt", "voicePrompt": "help",
                                 "last": True})
         self.assertEqual(out[-1]["type"], "end")
+
+
+class FillerFuzzyCacheTests(unittest.TestCase):
+    def test_mishearings_resolve(self):
+        for heard, verdict_word in (("check wired cat", "FAIL"),
+                                    ("check salana", "PASS"),
+                                    ("check and", "FAIL")):
+            r = verdict.get_verdict(heard, mode="fixture")
+            self.assertEqual(r["verdict"], verdict_word, heard)
+            self.assertFalse(r["needs_clarification"], heard)
+
+    def test_high_confidence_fuzzy_resolves(self):
+        r = verdict.get_verdict("check solanna", mode="fixture")
+        self.assertEqual((r["verdict"], r["matched_by"]), ("PASS", "fuzzy"))
+
+    def test_medium_confidence_asks_confirmation(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        out = s.handle_message({"type": "prompt",
+                                "voicePrompt": "check weird dog",
+                                "last": True})
+        self.assertIn("Did you mean Weird Cat?", spoken(out))
+        out = s.handle_message({"type": "prompt", "voicePrompt": "yes",
+                                "last": True})
+        self.assertIn("Fail.", spoken(out))
+
+    def test_confirmation_no_recovers(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        s.handle_message({"type": "prompt",
+                          "voicePrompt": "check weird dog", "last": True})
+        out = s.handle_message({"type": "prompt", "voicePrompt": "no",
+                                "last": True})
+        self.assertIn("No problem", spoken(out))
+        self.assertFalse(s.ended)
+
+    def test_filler_precedes_verdict_and_repeat_excludes_it(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        out = s.handle_message({"type": "prompt",
+                                "voicePrompt": "check Weird Cat",
+                                "last": True})
+        self.assertTrue(spoken(out).startswith("Checking Weird Cat now."))
+        self.assertFalse(out[0]["last"])
+        out = s.handle_message({"type": "dtmf", "digit": "1"})
+        self.assertNotIn("Checking", spoken(out))
+        self.assertIn("Fail.", spoken(out))
+
+    def test_emit_filler_sent_before_verdict(self):
+        emitted = []
+        cfg = fraud.FraudConfig(environ={"HOTLINE_DAILY_CALL_CAP": "1000"})
+        s = relay_server.RelaySession(
+            guard=fraud.FraudGuard(config=cfg),
+            llm=llm_chain.LLMChain(environ={}),
+            verdict_fn=lambda q: verdict.get_verdict(q, mode="fixture"),
+            emit=emitted.extend)
+        out = s.handle_message({"type": "prompt",
+                                "voicePrompt": "check Solana", "last": True})
+        self.assertEqual(len(emitted), 1)
+        self.assertIn("Checking Solana now.", emitted[0]["token"])
+        self.assertFalse(emitted[0]["last"])
+        self.assertIn("Pass.", spoken(out))
+        self.assertNotIn("Checking", spoken(out))
+
+    def test_verdict_cache_hit(self):
+        verdict._cache.clear()
+        first = verdict.get_verdict("Ant", mode="fixture")
+        second = verdict.get_verdict("ant", mode="fixture")
+        self.assertFalse(first["cached"])
+        self.assertTrue(second["cached"])
+        self.assertEqual(second["latency_ms"], 0)
+        self.assertEqual(first["score"], second["score"])
+
+    def test_hints_cover_demo_names(self):
+        xml = relay_server.build_twiml("wss://example.test/relay")
+        for hint in ("Solana", "Funny Money", "Weird Cat", "Ant",
+                     "goodbye"):
+            self.assertIn(hint, xml)
+        self.assertIn('language="en-US"', xml)
 
 
 class TwimlAndSignatureTests(unittest.TestCase):

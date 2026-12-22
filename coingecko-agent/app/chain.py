@@ -43,7 +43,7 @@ class ChainError(Exception):
 class LiveChainClient:
     """JSON-RPC client with bounded retries and honest failure."""
 
-    def __init__(self, url=RPC_URL, retries=3, backoff=2.0, timeout=30):
+    def __init__(self, url=RPC_URL, retries=2, backoff=0.5, timeout=6):
         self.url = url
         self.retries = retries
         self.backoff = backoff

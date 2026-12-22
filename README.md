@@ -111,6 +111,9 @@ managed outside this repo).
 | `HOTLINE_DAILY_CALL_CAP` | hard daily cap protecting promo credit | 200 |
 | `HOTLINE_BLOCKED_PREFIXES` | comma-separated blocked (premium) prefixes, or `none` | `+1900,+1976,+449,+882,+979` |
 | `HOTLINE_LOG_HASH_SALT` | salt for hashed caller ids in logs | `hotline` |
+| `HOTLINE_VERDICT_CACHE_SECONDS` | verdict cache TTL (judges re-ask demo tokens) | 300 live / 3600 fixture |
+| `HOTLINE_WARM_CACHE` | pre-fetch demo verdicts at startup (`0` disables) | `1` |
+| `COINGECKO_TIMEOUT_SECONDS` | per-endpoint live fetch timeout | `8` |
 
 Never commit real keys; `.gitignore` covers `.env*`.
 
@@ -148,6 +151,21 @@ Never commit real keys; `.gitignore` covers `.env*`.
    `COINGECKO_API_KEY` valid on judging day; fixture demo tokens are
    the zero-risk fallback and are labelled demo data in the greeting
    flow. Never present fixture numbers as live.
+
+## Improvement pass 1 (2026-12-23)
+
+Live profiling found verdicts taking 8–10 s (Solana >30 s): sequential
+CoinGecko/RPC calls with 30 s timeouts and RPC retries. Fixes, same
+deterministic verdicts: all independent fetches now run in parallel,
+per-endpoint timeout 8 s, RPC retries trimmed, verdicts cached
+(5 min live) with startup warm-up of the demo tokens, and the caller
+hears spoken filler ("Checking Weird Cat now…", plus a still-checking
+line after 3.5 s) instead of silence. Accent robustness: expanded
+Conversation Relay recognition hints, STT mishearing map ("wired cat",
+"salana"), high-confidence fuzzy matching, and a "Did you mean…?"
+confirmation flow for medium-confidence matches — never a silent
+guess. Greeting/help/goodbye polished; setup no longer double-greets
+(welcomeGreeting owns it); relay errors recover out loud.
 
 ## Cost model
 
