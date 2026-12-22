@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Risk Hotline</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+  #log { border: 1px solid #ccc; border-radius: 8px; padding: 1rem; min-height: 180px; }
+  .you { text-align: right; color: #14532d; }
+  .bot { color: #111; }
+  form { display: flex; gap: .5rem; margin-top: .5rem; }
+  input { flex: 1; padding: .6rem; }
+  button { padding: .6rem 1rem; }
+  .note { color: #555; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Token Risk Hotline</h1>
+<p>Ask about a Solana token. You get a deterministic
+<strong>PASS / CAUTION / FAIL</strong> verdict with the numbers behind it.
+Demo tokens: Solana, Funny Money, Weird Cat, Ant — or paste a Solana
+token address. This is a risk screen, not financial advice.</p>
+
+<h2>Text chat (works now, no telephony)</h2>
+<div id="log" aria-live="polite"></div>
+<form id="chat-form">
+  <input id="chat-input" autocomplete="off" maxlength="500"
+         placeholder="Try: check Weird Cat">
+  <button type="submit">Ask</button>
+</form>
+<p class="note">Talks to <code>POST /chat</code> on relay_server.py —
+the judge/demo fallback door that needs no phone number.</p>
+
+<h2>Browser voice call (skeleton — needs promo upgrade)</h2>
+<p class="note">STATUS: not wired. Browser calling needs a Twilio API
+key/secret and a TwiML App (created after the promo-code upgrade) plus a
+real <code>/token</code> endpoint minting Voice JS SDK access tokens.
+The server currently returns 501 from <code>/token</code> on purpose.
+No secrets ever live in this page.</p>
+<button id="call-btn" disabled>Call the hotline (coming after upgrade)</button>
+<button id="hangup-btn" disabled>Hang up</button>
+<p id="call-status" class="note">Voice SDK not loaded.</p>
+
+<!-- Verify the current Voice JS SDK release URL in Twilio docs at wiring
+     time; pin an exact version then. Placeholder below is NOT loaded
+     until /token is real, to avoid a dead dependency in demo mode.
+<script src="https://media.twiliocdn.com/sdk/js/client/releases/2.x/twilio.min.js"></script>
+-->
+<script>
+"use strict";
+// ---- Text chat: fully working against /chat ----
+let sessionId = null;
+const log = document.getElementById("log");
+function addLine(text, cls) {
+  const p = document.createElement("p");
+  p.className = cls; p.textContent = text; log.appendChild(p);
+}
+addLine("Welcome to the token risk hotline. Say a token name like Solana, " +
+        "Funny Money, Weird Cat, or Ant.", "bot");
+document.getElementById("chat-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("chat-input");
+  const message = input.value.trim();
+  if (!message) return;
+  addLine(message, "you"); input.value = "";
+  try {
+    const res = await fetch("/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message, session_id: sessionId}),
+    });
+    const data = await res.json();
+    sessionId = data.session_id || sessionId;
+    addLine(data.reply || data.error || "No reply.", "bot");
+  } catch (err) {
+    addLine("Could not reach the hotline server. Is relay_server.py running?", "bot");
+  }
+});
+
+// ---- Voice skeleton: enable only after /token is implemented ----
+// Planned flow (Twilio Voice JS SDK v2):
+//   const {token} = await (await fetch("/token")).json();
+//   const device = new Twilio.Device(token);
+//   await device.register();
+//   const call = await device.connect();  // TwiML App -> POST /twiml
+//   hangup: call.disconnect();
+// The TwiML App's voice URL points at this server's /twiml, which
+// returns the same ConversationRelay TwiML as the phone number, so
+// browser and PSTN callers share one RelaySession code path.
+async function probeTokenEndpoint() {
+  const status = document.getElementById("call-status");
+  try {
+    const res = await fetch("/token");
+    if (res.ok) {
+      status.textContent = "Token endpoint live; load Voice SDK to enable calling.";
+      document.getElementById("call-btn").disabled = false;
+    } else {
+      status.textContent = "Browser calling not configured yet (needs promo upgrade). Text chat above works.";
+    }
+  } catch (err) {
+    status.textContent = "Server unreachable.";
+  }
+}
+probeTokenEndpoint();
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+  "wallet_address": "8AEVymZYxzhVKdzgMrnHuCdJ24f6n7huWRS7s6vDMyBJ",
+  "network": "solana",
+  "files": [
+    {
+      "file": "megafilter.json",
+      "endpoint": "onchain/pools/megafilter",
+      "params": {
+        "networks": "solana",
+        "checks": "good_gt_score",
+        "sort": "h24_volume_usd_desc",
+        "page": "1"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:04.197867+00:00"
+    },
+    {
+      "file": "wallet_balances.json",
+      "endpoint": "onchain/wallets/8AEVymZYxzhVKdzgMrnHuCdJ24f6n7huWRS7s6vDMyBJ/balances",
+      "params": {
+        "networks": "solana"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:05.029456+00:00"
+    },
+    {
+      "file": "wallet_pnl.json",
+      "endpoint": "onchain/wallets/8AEVymZYxzhVKdzgMrnHuCdJ24f6n7huWRS7s6vDMyBJ/pnl",
+      "params": {
+        "networks": "solana"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:05.454080+00:00"
+    },
+    {
+      "file": "wallet_demo_balances.json",
+      "endpoint": "onchain/wallets/4YsjqttH2XRzeniQviMLJHHcZaBiP1SxsnaJ88VxY4qj/balances",
+      "params": {
+        "networks": "solana"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T06:22:31.147546+00:00"
+    },
+    {
+      "file": "wallet_demo_pnl.json",
+      "endpoint": "onchain/wallets/4YsjqttH2XRzeniQviMLJHHcZaBiP1SxsnaJ88VxY4qj/pnl",
+      "params": {
+        "networks": "solana"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T06:22:31.147546+00:00"
+    }
+  ],
+  "demo_wallet_address": "4YsjqttH2XRzeniQviMLJHHcZaBiP1SxsnaJ88VxY4qj"
+}

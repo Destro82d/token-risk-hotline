@@ -1,0 +1,17 @@
+{
+  "data": {
+    "id": "4fca102e-fba3-4606-932f-823dee190c75",
+    "type": "simple_token_price",
+    "attributes": {
+      "token_prices": {
+        "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump": "0.000392398527538711896659960839472749518429793556351939645267933886"
+      },
+      "market_cap_usd": {
+        "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump": "378761.04269266885"
+      },
+      "h24_volume_usd": {
+        "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump": "46370.310245724"
+      }
+    }
+  }
+}

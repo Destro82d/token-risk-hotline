@@ -1,0 +1,14 @@
+{
+  "data": {
+    "id": "8AEVymZYxzhVKdzgMrnHuCdJ24f6n7huWRS7s6vDMyBJ",
+    "type": "wallet_pnl",
+    "attributes": {
+      "wallet_address": "8AEVymZYxzhVKdzgMrnHuCdJ24f6n7huWRS7s6vDMyBJ",
+      "total_realized_pnl_usd": 0,
+      "total_unrealized_pnl_usd": 0,
+      "total_tokens": 0,
+      "networks": [],
+      "token_stats": []
+    }
+  }
+}

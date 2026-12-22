@@ -1,0 +1,54 @@
+{
+  "data": {
+    "id": "solana_ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe",
+    "type": "token",
+    "attributes": {
+      "address": "ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe",
+      "name": "Anthropic - Backpack Securities",
+      "symbol": "ANT",
+      "decimals": 6,
+      "image_url": null,
+      "image": {
+        "thumb": null,
+        "small": null,
+        "large": null
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": null,
+      "description": "Tokenized shares of Anthropic (ANT).",
+      "gt_score": 74.02597402597402,
+      "gt_score_details": {
+        "pool": 57.143,
+        "transaction": 100.0,
+        "creation": 50.0,
+        "info": 20.0,
+        "holders": 87.5
+      },
+      "gt_verified": false,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 24194,
+        "distribution_percentage": {
+          "top_10": "59.0435",
+          "11_20": "9.8626",
+          "21_40": "10.0799",
+          "rest": "21.014"
+        },
+        "last_updated": "2026-12-10T05:46:51Z"
+      },
+      "mint_authority": "yes",
+      "freeze_authority": "yes",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "CV1cAAtgtgUMkPeTPXZSDyfrjNnaEwFmALMD9phLFKeu",
+      "developer_holding_percentage": "0.0"
+    }
+  }
+}

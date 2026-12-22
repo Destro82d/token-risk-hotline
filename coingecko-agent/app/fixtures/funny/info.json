@@ -1,0 +1,68 @@
+{
+  "data": {
+    "id": "solana_GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump",
+    "type": "token",
+    "attributes": {
+      "address": "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump",
+      "name": "Funny Money",
+      "symbol": "FUNNY",
+      "decimals": 6,
+      "image_url": "https://coin-images.coingecko.com/coins/images/102180551/large/funny-200.png?1796490263",
+      "image": {
+        "thumb": "https://coin-images.coingecko.com/coins/images/102180551/thumb/funny-200.png?1796490263",
+        "small": "https://coin-images.coingecko.com/coins/images/102180551/small/funny-200.png?1796490263",
+        "large": "https://coin-images.coingecko.com/coins/images/102180551/large/funny-200.png?1796490263"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": "funny-money-2",
+      "websites": [
+        "https://funnymoney.wtf"
+      ],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": "funnymoneywtf",
+      "twitter_handle": null,
+      "description": "Funny Money (FUNNY) is a memecoin on the Solana blockchain. It launched through Pump.fun on December 1, 2026 and trades in a FUNNY/SOL liquidity pool on PumpSwap, Pump.fun's automated market maker. The token takes its name from the phrase \"funny money,\" which well-known crypto and finance commentators, including Tyler and Cameron Winklevoss, Peter Schiff and Anthony Pompliano, have used to describe the U.S. dollar and central bank money printing. Its website, funnymoney.wtf, collects those posts alongside historical hyperinflation banknotes.",
+      "gt_score": 58.23376623376624,
+      "gt_score_details": {
+        "pool": 54.286,
+        "transaction": 32.0,
+        "creation": 50.0,
+        "info": 100.0,
+        "holders": 65.0
+      },
+      "gt_verified": true,
+      "categories": [
+        "Pump Fun",
+        "Defi"
+      ],
+      "gt_category_ids": [
+        "pump-fun",
+        "defi"
+      ],
+      "holders": {
+        "count": 442,
+        "distribution_percentage": {
+          "top_10": "34.8997",
+          "11_20": "24.6667",
+          "21_40": "27.4502",
+          "rest": "12.9834"
+        },
+        "last_updated": "2026-12-10T06:01:52Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "AfUCaL2iMG49xVTB5o7WzitursQ6FYTkmUsGZf9EjUwV",
+      "developer_holding_percentage": "0.0",
+      "launchpad_details": {
+        "graduation_percentage": 100.0,
+        "completed": true,
+        "completed_at": "2026-12-01T14:40:19.000Z",
+        "migrated_destination_pool_address": "DNbigxWkHfPoV3e2VXgdAFD1vNHu1tkhNB7qBxYAUFgc"
+      }
+    }
+  }
+}

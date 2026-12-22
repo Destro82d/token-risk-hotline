@@ -1,0 +1,264 @@
+"""Stdlib unittest suite. Fixture mode only: no network, no live
+CoinGecko, no Twilio, no LLM keys (env scrubbed in setUpModule)."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+
+for _key in ("COINGECKO_API_KEY", "NVIDIA_API_KEY", "GROQ_API_KEY",
+             "GEMINI_API_KEY", "TWILIO_AUTH_TOKEN"):
+    os.environ.pop(_key, None)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import fraud
+import llm_chain
+import relay_server
+import verdict
+
+
+class VerdictFixtureTests(unittest.TestCase):
+    def test_sol_pass_92(self):
+        r = verdict.get_verdict("Solana", mode="fixture")
+        self.assertEqual(r["verdict"], "PASS")
+        self.assertEqual(r["score"], 92)
+        self.assertGreater(r["numbers"]["liquidity_usd"], 1_000_000)
+        self.assertIsNotNone(r["numbers"]["gt_score"])
+
+    def test_weirdcat_fail_21(self):
+        r = verdict.get_verdict("check Weird Cat please", mode="fixture")
+        self.assertEqual(r["verdict"], "FAIL")
+        self.assertEqual(r["score"], 21)
+        self.assertTrue(r["top_reasons"])
+
+    def test_funny_caution_and_ant_fail(self):
+        self.assertEqual(verdict.get_verdict("FUNNY", mode="fixture")["verdict"],
+                         "CAUTION")
+        ant = verdict.get_verdict("ant", mode="fixture")
+        self.assertEqual((ant["verdict"], ant["score"]), ("FAIL", 58))
+
+    def test_address_input(self):
+        r = verdict.get_verdict(
+            "So11111111111111111111111111111111111111112", mode="fixture")
+        self.assertEqual(r["verdict"], "PASS")
+        self.assertEqual(r["matched_by"], "address")
+
+    def test_unknown_never_guesses(self):
+        r = verdict.get_verdict("some random coin xyz", mode="fixture")
+        self.assertEqual(r["verdict"], "UNKNOWN")
+        self.assertTrue(r["needs_clarification"])
+        self.assertIn("will not guess", r["spoken_script"])
+
+    def test_ambiguous_never_guesses(self):
+        r = verdict.get_verdict("solana or weird cat?", mode="fixture")
+        self.assertEqual(r["verdict"], "UNKNOWN")
+        self.assertEqual(r["reason"], "ambiguous")
+
+
+class SpokenScriptTests(unittest.TestCase):
+    def test_script_sanity_all_demo_tokens(self):
+        for name in ("Solana", "Funny Money", "Weird Cat", "Ant"):
+            r = verdict.get_verdict(name, mode="fixture")
+            script = r["spoken_script"]
+            self.assertTrue(script.startswith(r["verdict"].title() + "."),
+                            script)
+            self.assertIn("not financial advice", script)
+            self.assertLessEqual(len(script), 421)
+            self.assertNotRegex(script, r"[#*_`>\[\]$%/]")
+            numbers = re.findall(r"\d+(?:\.\d+)?", script)
+            self.assertLessEqual(len(numbers), 3, script)
+
+
+class IntentParserTests(unittest.TestCase):
+    def test_rule_intents(self):
+        cases = {
+            "check Solana": "check_token",
+            "what about weird cat": "check_token",
+            "yes": "yes", "no": "no",
+            "repeat that": "repeat",
+            "help": "help",
+            "goodbye": "goodbye",
+            "hmm banana": "unknown",
+        }
+        for text, expected in cases.items():
+            self.assertEqual(llm_chain.parse_intent_rule(text)["intent"],
+                             expected, text)
+
+    def test_zero_key_chain_falls_back_to_rules(self):
+        chain = llm_chain.LLMChain(environ={})
+        self.assertFalse(chain.available)
+        self.assertEqual(chain.extract_intent("check Ant")["intent"],
+                         "check_token")
+        script = "Fail. Ant scores 58 out of 100. Not financial advice."
+        self.assertEqual(chain.rephrase_verdict(script, "Fail"), script)
+
+    def test_rephrase_validation(self):
+        original = "Pass. Solana scores 92 out of 100. Not financial advice."
+        self.assertTrue(llm_chain.validate_rephrase(
+            original,
+            "Pass. Solana scores 92 out of 100. This is not financial advice.",
+            "Pass"))
+        # Changed number -> discard.
+        self.assertFalse(llm_chain.validate_rephrase(
+            original, "Pass. Solana scores 99 out of 100.", "Pass"))
+        # Changed verdict -> discard.
+        self.assertFalse(llm_chain.validate_rephrase(
+            original, "Fail. Solana scores 92 out of 100.", "Pass"))
+
+
+class FraudTests(unittest.TestCase):
+    def test_rate_limiter_window(self):
+        now = [1000.0]
+        limiter = fraud.RateLimiter(2, window_seconds=60,
+                                    clock=lambda: now[0])
+        self.assertTrue(limiter.allow("k"))
+        self.assertTrue(limiter.allow("k"))
+        self.assertFalse(limiter.allow("k"))
+        now[0] += 61
+        self.assertTrue(limiter.allow("k"))
+
+    def test_blocked_prefix_and_daily_cap(self):
+        cfg = fraud.FraudConfig(environ={
+            "HOTLINE_BLOCKED_PREFIXES": "+1900",
+            "HOTLINE_DAILY_CALL_CAP": "1",
+            "HOTLINE_CALLS_PER_NUMBER_PER_HOUR": "100",
+            "HOTLINE_CALLS_PER_IP_PER_HOUR": "100",
+        })
+        guard = fraud.FraudGuard(config=cfg)
+        ok, reason = guard.check_call(caller_id="+19005551234")
+        self.assertEqual((ok, reason), (False, "blocked_prefix"))
+        self.assertTrue(guard.check_call(caller_id="+919999999999")[0])
+        ok, reason = guard.check_call(caller_id="+918888888888")
+        self.assertEqual((ok, reason), (False, "daily_cap"))
+
+    def test_input_cap_and_hashed_logging(self):
+        guard = fraud.FraudGuard(config=fraud.FraudConfig(environ={}))
+        self.assertFalse(guard.validate_input("x" * 501)[0])
+        record = fraud.log_event("test", caller_id="+919999999999",
+                                 api_key="should-not-appear")
+        dumped = json.dumps(record)
+        self.assertNotIn("919999999999", dumped)
+        self.assertNotIn("should-not-appear", dumped)
+
+
+def make_session():
+    cfg = fraud.FraudConfig(environ={
+        "HOTLINE_DAILY_CALL_CAP": "1000",
+        "HOTLINE_CALLS_PER_NUMBER_PER_HOUR": "1000",
+    })
+    return relay_server.RelaySession(
+        guard=fraud.FraudGuard(config=cfg),
+        llm=llm_chain.LLMChain(environ={}),
+        verdict_fn=lambda q: verdict.get_verdict(q, mode="fixture"))
+
+
+def spoken(outgoing):
+    return "".join(m.get("token", "") for m in outgoing
+                   if m.get("type") == "text")
+
+
+class RelaySessionTests(unittest.TestCase):
+    """Fake transport: drive RelaySession with protocol dicts."""
+
+    def test_setup_greeting_and_language(self):
+        s = make_session()
+        out = s.handle_message({"type": "setup", "callSid": "CA1",
+                                "from": "+919999999999",
+                                "customParameters": {}})
+        self.assertEqual(out[0]["type"], "language")
+        self.assertIn("Welcome", spoken(out))
+        self.assertTrue(out[-1]["last"])
+
+    def test_prompt_verdict_repeat_dtmf_goodbye(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        # Partial prompt is ignored until last=True.
+        self.assertEqual(s.handle_message(
+            {"type": "prompt", "voicePrompt": "check sol", "last": False}), [])
+        out = s.handle_message({"type": "prompt",
+                                "voicePrompt": "check Solana", "last": True})
+        self.assertIn("Pass.", spoken(out))
+        out = s.handle_message({"type": "dtmf", "digit": "1"})
+        self.assertIn("Pass.", spoken(out))
+        out = s.handle_message({"type": "interrupt",
+                                "utteranceUntilInterrupt": "Pass"})
+        self.assertEqual(out, [])
+        out = s.handle_message({"type": "prompt",
+                                "voicePrompt": "goodbye", "last": True})
+        self.assertEqual(out[-1]["type"], "end")
+        self.assertTrue(s.ended)
+
+    def test_unknown_token_clarifies(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        out = s.handle_message({"type": "prompt",
+                                "voicePrompt": "check banana coin",
+                                "last": True})
+        self.assertIn("will not guess", spoken(out))
+
+    def test_turn_cap_ends_call(self):
+        s = make_session()
+        s.guard.config.max_turns = 1
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        s.handle_message({"type": "prompt", "voicePrompt": "help",
+                          "last": True})
+        out = s.handle_message({"type": "prompt", "voicePrompt": "help",
+                                "last": True})
+        self.assertEqual(out[-1]["type"], "end")
+
+
+class TwimlAndSignatureTests(unittest.TestCase):
+    def test_twiml_generation_and_escaping(self):
+        xml = relay_server.build_twiml("wss://example.test/relay?a=1&b=2")
+        self.assertIn("<ConversationRelay", xml)
+        self.assertIn("wss://example.test/relay?a=1&amp;b=2", xml)
+        self.assertIn("welcomeGreeting=", xml)
+
+    def test_signature_validation(self):
+        url = "https://example.test/twiml"
+        params = {"From": "+919999999999", "CallSid": "CA1"}
+        payload = url + "".join(k + params[k] for k in sorted(params))
+        sig = base64.b64encode(hmac.new(
+            b"test-token", payload.encode(), hashlib.sha1).digest()).decode()
+        self.assertTrue(relay_server.validate_twilio_signature(
+            url, params, sig, "test-token"))
+        self.assertFalse(relay_server.validate_twilio_signature(
+            url, params, sig, "wrong-token"))
+        self.assertFalse(relay_server.validate_twilio_signature(
+            url, params, "", "test-token"))
+
+
+class WebSocketFramingTests(unittest.TestCase):
+    def test_masked_client_frame_roundtrip(self):
+        payload = json.dumps({"type": "prompt", "voicePrompt": "help",
+                              "last": True}).encode()
+        mask = b"\x01\x02\x03\x04"
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        frame = bytes([0x81, 0x80 | len(payload)]) + mask + masked
+        opcode, decoded, consumed = relay_server.ws_decode_frame(frame)
+        self.assertEqual(opcode, 0x1)
+        self.assertEqual(decoded, payload)
+        self.assertEqual(consumed, len(frame))
+        # Incomplete buffer waits for more bytes.
+        self.assertIsNone(relay_server.ws_decode_frame(frame[:3]))
+
+    def test_server_frame_and_accept_key(self):
+        frame = relay_server.ws_encode_frame("hello")
+        self.assertEqual(frame[0], 0x81)
+        self.assertEqual(frame[2:], b"hello")
+        # RFC 6455 example vector.
+        self.assertEqual(
+            relay_server.ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+
+
+if __name__ == "__main__":
+    unittest.main()

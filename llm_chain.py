@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""LLM provider chain with deterministic fallback. Stdlib only (urllib).
+
+Failover order: NVIDIA NIM -> Groq -> Gemini, all through their
+OpenAI-compatible chat endpoints. Keys come from the environment only
+(NVIDIA_API_KEY, GROQ_API_KEY, GEMINI_API_KEY); models/endpoints are
+env-overridable because free-tier catalogues change.
+
+Hard rule: the LLM only extracts intent or rephrases. Verdict numbers
+always come from the deterministic engine in verdict.py. A rephrase
+that changes the verdict word or any number is discarded.
+With zero keys (or all providers down) the rule-based intent parser
+below keeps the hotline fully working.
+"""
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+
+from verdict import ADDRESS_RE, resolve_token
+
+PROVIDERS = [
+    {   # NVIDIA NIM (OpenAI-compatible)
+        "name": "nvidia",
+        "key_env": "NVIDIA_API_KEY",
+        "base_url_env": "NVIDIA_BASE_URL",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "model_env": "NVIDIA_MODEL",
+        "model": "meta/llama-3.1-8b-instruct",
+    },
+    {   # Groq (OpenAI-compatible)
+        "name": "groq",
+        "key_env": "GROQ_API_KEY",
+        "base_url_env": "GROQ_BASE_URL",
+        "base_url": "https://api.groq.com/openai/v1",
+        "model_env": "GROQ_MODEL",
+        "model": "llama-3.1-8b-instant",
+    },
+    {   # Gemini (OpenAI-compatible endpoint)
+        "name": "gemini",
+        "key_env": "GEMINI_API_KEY",
+        "base_url_env": "GEMINI_BASE_URL",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model_env": "GEMINI_MODEL",
+        "model": "gemini-2.0-flash",
+    },
+]
+
+_YES = {"yes", "yeah", "yep", "sure", "ok", "okay", "please", "go ahead"}
+_NO = {"no", "nope", "nah", "not now"}
+_REPEAT = ("repeat", "say that again", "say it again", "come again",
+           "what was that", "pardon")
+_HELP = ("help", "what can you do", "options", "menu", "how does this work")
+_BYE = ("goodbye", "bye", "hang up", "end call", "that is all", "thats all",
+        "that's all", "no thanks", "no thank you")
+
+
+def parse_intent_rule(text):
+    """Deterministic intent parser. Returns dict with intent in
+    {check_token, yes, no, repeat, help, goodbye, unknown}."""
+    raw = (text or "").strip()
+    low = re.sub(r"[^a-z0-9 ]+", " ", raw.lower()).strip()
+    # A pasted address or known alias is the strongest signal.
+    address, _matched = resolve_token(raw)
+    if address:
+        return {"intent": "check_token", "token_query": raw, "source": "rule"}
+    if ADDRESS_RE.search(raw):
+        # Address-shaped but invalid/ambiguous: let verdict clarify.
+        return {"intent": "check_token", "token_query": raw, "source": "rule"}
+    if any(p in low for p in _REPEAT):
+        return {"intent": "repeat", "token_query": None, "source": "rule"}
+    if any(p in low for p in _BYE):
+        return {"intent": "goodbye", "token_query": None, "source": "rule"}
+    if any(p in low for p in _HELP):
+        return {"intent": "help", "token_query": None, "source": "rule"}
+    if low in _YES or low.startswith(("yes ", "yeah ", "sure ")):
+        return {"intent": "yes", "token_query": None, "source": "rule"}
+    if low in _NO or low.startswith("no "):
+        return {"intent": "no", "token_query": None, "source": "rule"}
+    # "check X" / "what about X" with an unknown name: still a check
+    # attempt; verdict.py will clarify rather than guess.
+    if re.search(r"\b(check|about|token|coin)\b", low) and len(low.split()) >= 2:
+        return {"intent": "check_token", "token_query": raw, "source": "rule"}
+    return {"intent": "unknown", "token_query": None, "source": "rule"}
+
+
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+
+
+def validate_rephrase(original, candidate, verdict_word):
+    """Accept an LLM rephrase only if the verdict word survives and
+    every number in the candidate already existed in the original."""
+    if not candidate or len(candidate) > 500:
+        return False
+    if re.search(r"[#*_`>\[\]$%]", candidate):
+        return False
+    if verdict_word and verdict_word.lower() not in candidate.lower():
+        return False
+    original_numbers = set(_NUMBER_RE.findall(original))
+    if not set(_NUMBER_RE.findall(candidate)) <= original_numbers:
+        return False
+    return True
+
+
+class LLMChain:
+    def __init__(self, environ=None, timeout=8, cooldown_seconds=60,
+                 clock=time.monotonic, opener=None):
+        env = environ if environ is not None else os.environ
+        self.timeout = timeout
+        self.cooldown_seconds = cooldown_seconds
+        self.clock = clock
+        self._opener = opener or urllib.request.urlopen
+        self._cooldown_until = {}
+        self.providers = []
+        for spec in PROVIDERS:
+            key = env.get(spec["key_env"], "").strip()
+            if key:
+                self.providers.append({
+                    "name": spec["name"], "api_key": key,
+                    "base_url": env.get(spec["base_url_env"], spec["base_url"]).rstrip("/"),
+                    "model": env.get(spec["model_env"], spec["model"]),
+                })
+
+    @property
+    def available(self):
+        return bool(self.providers)
+
+    def _chat_one(self, provider, messages):
+        body = json.dumps({
+            "model": provider["model"], "messages": messages,
+            "temperature": 0, "max_tokens": 220,
+        }).encode()
+        req = urllib.request.Request(
+            provider["base_url"] + "/chat/completions", data=body,
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {provider['api_key']}"})
+        with self._opener(req, timeout=self.timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return data["choices"][0]["message"]["content"].strip()
+
+    def chat(self, messages):
+        """Try providers in order; cool down failures. None if all fail
+        or no keys are configured (the normal $0/demo state)."""
+        for provider in self.providers:
+            if self.clock() < self._cooldown_until.get(provider["name"], 0):
+                continue
+            try:
+                return self._chat_one(provider, messages)
+            except Exception:
+                # Circuit-breaker-ish: skip this provider for a while.
+                self._cooldown_until[provider["name"]] = (
+                    self.clock() + self.cooldown_seconds)
+                continue
+        return None
+
+    def extract_intent(self, text):
+        """Rule parser first (free, deterministic); LLM only for text
+        the rules cannot classify; rule result is the fallback."""
+        rule = parse_intent_rule(text)
+        if rule["intent"] != "unknown" or not self.available:
+            return rule
+        reply = self.chat([
+            {"role": "system", "content":
+             "Classify the caller's intent for a token-risk hotline. "
+             "Reply with JSON only: {\"intent\": one of check_token, yes, "
+             "no, repeat, help, goodbye, unknown, \"token_query\": string "
+             "or null}. Never invent a token name or address."},
+            {"role": "user", "content": (text or "")[:500]},
+        ])
+        if reply:
+            try:
+                parsed = json.loads(reply)
+                if parsed.get("intent") in ("check_token", "yes", "no",
+                                             "repeat", "help", "goodbye",
+                                             "unknown"):
+                    return {"intent": parsed["intent"],
+                            "token_query": parsed.get("token_query"),
+                            "source": "llm"}
+            except (ValueError, AttributeError):
+                pass
+        return rule
+
+    def rephrase_verdict(self, spoken_script, verdict_word):
+        """Optional LLM polish; deterministic script wins on any doubt."""
+        if not self.available:
+            return spoken_script
+        reply = self.chat([
+            {"role": "system", "content":
+             "Rephrase this spoken token-risk verdict in one friendly "
+             "voice. Keep the verdict word exactly. Do not add, remove, "
+             "or change any number. Do not invent facts. No symbols or "
+             "markdown. Keep the not financial advice line."},
+            {"role": "user", "content": spoken_script},
+        ])
+        if reply and validate_rephrase(spoken_script, reply, verdict_word):
+            return reply
+        return spoken_script

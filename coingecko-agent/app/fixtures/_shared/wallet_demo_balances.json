@@ -1,0 +1,171 @@
+{
+  "data": {
+    "id": "4YsjqttH2XRzeniQviMLJHHcZaBiP1SxsnaJ88VxY4qj",
+    "type": "wallet_balance",
+    "attributes": {
+      "wallet_address": "4YsjqttH2XRzeniQviMLJHHcZaBiP1SxsnaJ88VxY4qj",
+      "total_value_usd": "10540.6587746988",
+      "total_holdings": 10,
+      "networks": [
+        {
+          "network": "solana",
+          "value_usd": "10540.6587746988",
+          "holdings": 10,
+          "last_updated_at": "2026-12-10T06:21:56Z"
+        }
+      ],
+      "balances": [
+        {
+          "network": "solana",
+          "address": "11111111111111111111111111111111",
+          "token_type": "native",
+          "name": "Solana",
+          "symbol": "SOL",
+          "decimals": 9,
+          "coingecko_coin_id": "solana",
+          "balance_raw": "74186094336",
+          "balance": "74.186094336",
+          "price_usd": "61.4083834124",
+          "value_usd": "4555.64812485356",
+          "h24_price_change_percentage": "-1.57449634331642",
+          "total_reserve_in_usd": "16055412000.0"
+        },
+        {
+          "network": "solana",
+          "address": "24wZwCMRFeqrgt7CyBsALmFgx3LxXWKEKZwPkQjYpump",
+          "token_type": "spl",
+          "name": "Naughty List",
+          "symbol": "NAUGHTY",
+          "decimals": 6,
+          "coingecko_coin_id": null,
+          "balance_raw": "24224559784583",
+          "balance": "24224559.784583",
+          "price_usd": "0.0001402908052",
+          "value_usd": "3398.48299779469",
+          "h24_price_change_percentage": "-2.89325306135784",
+          "total_reserve_in_usd": "12515.541"
+        },
+        {
+          "network": "solana",
+          "address": "ACtfUWtgvaXrQGNMiohTusi5jcx5RJf5zwu9aAxkpump",
+          "token_type": "spl",
+          "name": "unc",
+          "symbol": "unc",
+          "decimals": 6,
+          "coingecko_coin_id": "unc",
+          "balance_raw": "6262011011053",
+          "balance": "6262011.011053",
+          "price_usd": "0.0002189554502",
+          "value_usd": "1371.10144008247",
+          "h24_price_change_percentage": "3.5067120177",
+          "total_reserve_in_usd": "46390.746"
+        },
+        {
+          "network": "solana",
+          "address": "dTzEP9JU2NRDPuWtM32gaVKip2fTHBqjheU1APBpump",
+          "token_type": "spl",
+          "name": "The Bitcoin Mascot",
+          "symbol": "BITTY",
+          "decimals": 6,
+          "coingecko_coin_id": "the-bitcoin-mascot",
+          "balance_raw": "1433910918021",
+          "balance": "1433910.918021",
+          "price_usd": "0.0008273685393",
+          "value_usd": "1186.37278172936",
+          "h24_price_change_percentage": "0.5208523482",
+          "total_reserve_in_usd": "67527.73"
+        },
+        {
+          "network": "solana",
+          "address": "TTWofwAge91oFhZs7kpQdyrVRkmevgM88xijGvQFbKo",
+          "token_type": "spl",
+          "name": "Take-Two Interactive Software - Backpack Securities",
+          "symbol": "TTWO",
+          "decimals": 6,
+          "coingecko_coin_id": "take-two-interactive-software-backpack-securities",
+          "balance_raw": "102506",
+          "balance": "0.102506",
+          "price_usd": "238.0717704615",
+          "value_usd": "24.4037849029265",
+          "h24_price_change_percentage": "1.2534514996",
+          "total_reserve_in_usd": "1358041.4"
+        },
+        {
+          "network": "solana",
+          "address": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+          "token_type": "spl",
+          "name": "NVIDIA xStock",
+          "symbol": "NVDAx",
+          "decimals": 8,
+          "coingecko_coin_id": "nvidia-xstock",
+          "balance_raw": "3496184",
+          "balance": "0.03496184",
+          "price_usd": "132.9920088813",
+          "value_usd": "4.64964533578659",
+          "h24_price_change_percentage": "3.4625665224",
+          "total_reserve_in_usd": "4080329.8"
+        },
+        {
+          "network": "solana",
+          "address": "2ZoemWznjiuqkSPeTJuLbPtHvSdN2EL4gxaK7kunDmAB",
+          "token_type": "spl",
+          "name": "Wojak",
+          "symbol": "WOJAK",
+          "decimals": 6,
+          "coingecko_coin_id": null,
+          "balance_raw": "11110981038947",
+          "balance": "11110981.038947",
+          "price_usd": "0.00171346306350682",
+          "value_usd": null,
+          "h24_price_change_percentage": null,
+          "total_reserve_in_usd": "0.00250608"
+        },
+        {
+          "network": "solana",
+          "address": "4xsNJzPvTu2anxUfDcn7wPgmBTygjmJu7mKoT1kHuLgZ",
+          "token_type": "spl",
+          "name": "Frank Degods",
+          "symbol": "Frank",
+          "decimals": 9,
+          "coingecko_coin_id": null,
+          "balance_raw": "14300000000000000",
+          "balance": "14300000.0",
+          "price_usd": "0.00275864691285579",
+          "value_usd": null,
+          "h24_price_change_percentage": null,
+          "total_reserve_in_usd": "22.932476"
+        },
+        {
+          "network": "solana",
+          "address": "A73zHA61xJ4wmGjagkt9ozRTx5Xr5N1DPsX66nv5XEfT",
+          "token_type": "spl",
+          "name": "POINT FARM CAPITAL",
+          "symbol": "POINTFARM",
+          "decimals": 9,
+          "coingecko_coin_id": null,
+          "balance_raw": "2385000000000000",
+          "balance": "2385000.0",
+          "price_usd": "0.0423981221804914",
+          "value_usd": null,
+          "h24_price_change_percentage": null,
+          "total_reserve_in_usd": "118.03482"
+        },
+        {
+          "network": "solana",
+          "address": "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump",
+          "token_type": "spl",
+          "name": "Funny Money",
+          "symbol": "FUNNY",
+          "decimals": 6,
+          "coingecko_coin_id": "funny-money-2",
+          "balance_raw": "53632630841694",
+          "balance": "53632630.841694",
+          "price_usd": "0.0003906721191",
+          "value_usd": null,
+          "h24_price_change_percentage": "6.5070484316",
+          "total_reserve_in_usd": "20721.996"
+        }
+      ]
+    }
+  }
+}

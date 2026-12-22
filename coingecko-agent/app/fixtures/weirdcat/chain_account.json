@@ -1,0 +1,51 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {
+      "apiVersion": "4.5.0-rc.1",
+      "slot": 479690379
+    },
+    "value": {
+      "data": {
+        "parsed": {
+          "info": {
+            "decimals": 6,
+            "extensions": [
+              {
+                "extension": "metadataPointer",
+                "state": {
+                  "authority": null,
+                  "metadataAddress": "BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump"
+                }
+              },
+              {
+                "extension": "tokenMetadata",
+                "state": {
+                  "additionalMetadata": [],
+                  "mint": "BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump",
+                  "name": "Weird Cat",
+                  "symbol": "WEIRDCAT",
+                  "updateAuthority": null,
+                  "uri": "https://ipfs.io/ipfs/QmPxErcrEBxCDE5LVRdEEeVzCSHcmZxzmeKpT1iGMG4SCR"
+                }
+              }
+            ],
+            "freezeAuthority": null,
+            "isInitialized": true,
+            "mintAuthority": null,
+            "supply": "2000000000000000"
+          },
+          "type": "mint"
+        },
+        "program": "spl-token-2022",
+        "space": 402
+      },
+      "executable": false,
+      "lamports": 1364750,
+      "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      "rentEpoch": 18446744073709551615,
+      "space": 402
+    }
+  },
+  "id": 1
+}

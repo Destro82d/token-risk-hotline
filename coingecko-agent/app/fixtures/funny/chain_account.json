@@ -1,0 +1,51 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {
+      "apiVersion": "4.5.0-rc.1",
+      "slot": 479691570
+    },
+    "value": {
+      "data": {
+        "parsed": {
+          "info": {
+            "decimals": 6,
+            "extensions": [
+              {
+                "extension": "metadataPointer",
+                "state": {
+                  "authority": null,
+                  "metadataAddress": "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump"
+                }
+              },
+              {
+                "extension": "tokenMetadata",
+                "state": {
+                  "additionalMetadata": [],
+                  "mint": "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump",
+                  "name": "Funny Money",
+                  "symbol": "FUNNY",
+                  "updateAuthority": null,
+                  "uri": "https://ipfs.io/ipfs/QmWbEvnRNcYrg5JmUVStj2Bb6EXRtziswhbsgDG2BAtKM8"
+                }
+              }
+            ],
+            "freezeAuthority": null,
+            "isInitialized": true,
+            "mintAuthority": null,
+            "supply": "965245830733405"
+          },
+          "type": "mint"
+        },
+        "program": "spl-token-2022",
+        "space": 401
+      },
+      "executable": false,
+      "lamports": 2687320,
+      "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      "rentEpoch": 18446744073709551615,
+      "space": 401
+    }
+  },
+  "id": 1
+}

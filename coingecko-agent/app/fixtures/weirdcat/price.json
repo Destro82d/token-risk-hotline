@@ -1,0 +1,17 @@
+{
+  "data": {
+    "id": "e2b701e2-b497-4319-9319-8e724c676c5d",
+    "type": "simple_token_price",
+    "attributes": {
+      "token_prices": {
+        "BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump": "0.0000035497066811864024408184501181217348849539280579985367987809202"
+      },
+      "market_cap_usd": {
+        "BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump": null
+      },
+      "h24_volume_usd": {
+        "BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump": null
+      }
+    }
+  }
+}

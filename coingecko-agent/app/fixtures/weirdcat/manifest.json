@@ -1,0 +1,77 @@
+{
+  "token_address": "BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump",
+  "network": "solana",
+  "files": [
+    {
+      "file": "price.json",
+      "endpoint": "onchain/simple/networks/solana/token_price/BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump",
+      "params": {
+        "include_market_cap": "true",
+        "include_24hr_vol": "true"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:42:59.802755+00:00"
+    },
+    {
+      "file": "info.json",
+      "endpoint": "onchain/networks/solana/tokens/BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump/info",
+      "params": {},
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:00.484180+00:00"
+    },
+    {
+      "file": "token.json",
+      "endpoint": "onchain/networks/solana/tokens/BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump",
+      "params": {
+        "include": "top_pools"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:01.165169+00:00"
+    },
+    {
+      "file": "holders.json",
+      "endpoint": "onchain/networks/solana/tokens/BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump/top_holders",
+      "params": {},
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:01.813186+00:00"
+    },
+    {
+      "file": "pools.json",
+      "endpoint": "onchain/networks/solana/tokens/BoJ2Lp8deYSAy7FWCePwiaSduMjYeJsyN6t4aqZWpump/pools",
+      "params": {
+        "page": "1"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:02.641621+00:00"
+    },
+    {
+      "file": "ohlcv.json",
+      "endpoint": "onchain/networks/solana/pools/DAAHkrCseCHAvc3rzFBe2pHhQZnXpNyPrDVRCfzvD3hS/ohlcv/day",
+      "params": {
+        "aggregate": "1",
+        "limit": "30"
+      },
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:43:03.228945+00:00"
+    },
+    {
+      "file": "chain_account.json",
+      "rpc_method": "getAccountInfo",
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:58:32.481946+00:00"
+    },
+    {
+      "file": "chain_largest.json",
+      "rpc_method": "getTokenLargestAccounts",
+      "status": "error",
+      "error": "getTokenLargestAccounts: unavailable after 3 attempts (RemoteDisconnected: Remote end closed connection without response)",
+      "captured_at_utc": "2026-12-10T05:58:49.670200+00:00"
+    },
+    {
+      "file": "chain_accounts.json",
+      "rpc_method": "getProgramAccounts",
+      "status": 200,
+      "captured_at_utc": "2026-12-10T05:58:50.308492+00:00"
+    }
+  ]
+}
