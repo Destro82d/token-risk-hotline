@@ -1,0 +1,2 @@
+# Token Risk Hotline uses only the Python standard library.
+# This file exists so Railway/Railpack detects the Python runtime.
