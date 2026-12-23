@@ -1,0 +1,17 @@
+[
+ {
+  "phrase_file": "check-solana-long.mp3",
+  "asr_heard": "Please check eleven now.",
+  "agent_reply": "I could not identify that token, and I will not guess. Please say a demo token name like Solana, Funny Money, Weird Cat, or Ant, or paste the full Solana token address in the chat box."
+ },
+ {
+  "phrase_file": "weird-cat-slow-low.mp3",
+  "asr_heard": "",
+  "agent_reply": null
+ },
+ {
+  "phrase_file": "weird-cat-fast-high.mp3",
+  "asr_heard": "",
+  "agent_reply": null
+ }
+]

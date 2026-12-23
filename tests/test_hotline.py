@@ -521,3 +521,75 @@ class BargeInTests(unittest.TestCase):
                                 "voicePrompt": "check Weird Cat",
                                 "last": True})
         self.assertIn("21", "".join(m.get("token", "") for m in out))
+
+
+class ActLayerTests(unittest.TestCase):
+    """Exit quote + watchlist: act beyond answering (Dec 23 pass 3)."""
+
+    def _say(self, s, text):
+        return spoken(s.handle_message(
+            {"type": "prompt", "voicePrompt": text, "last": True}))
+
+    def test_act_intents(self):
+        cases = {"exit quote for Weird Cat": "exit_quote",
+                 "what if I sell Solana": "exit_quote",
+                 "watch Weird Cat": "watch_token",
+                 "watch it": "watch_token",
+                 "what am I watching": "watchlist",
+                 "stop watching Weird Cat": "unwatch",
+                 "check Solana": "check_token"}
+        for text, expected in cases.items():
+            self.assertEqual(llm_chain.parse_intent_rule(text)["intent"],
+                             expected, text)
+
+    def test_exit_quote_uses_measured_impact(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        out = self._say(s, "exit quote for Weird Cat")
+        self.assertIn("Exit quote for Weird Cat", out)
+        self.assertIn("30.5 percent", out)  # fixture impact, not invented
+        self.assertIn("not a trade", out)
+        self.assertIn("not financial advice", out)
+        out = self._say(s, "exit quote for Solana")
+        self.assertIn("less than a tenth of one percent", out)
+
+    def test_watch_list_unwatch_and_last_token(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self._say(s, "check Weird Cat")
+        out = self._say(s, "watch it")  # no name: last checked token
+        self.assertIn("Watching Weird Cat", out)
+        out = self._say(s, "what am I watching")
+        self.assertIn("Weird Cat, Fail at 21", out)
+        out = self._say(s, "stop watching Weird Cat")
+        self.assertIn("Stopped watching Weird Cat", out)
+        out = self._say(s, "what am I watching")
+        self.assertIn("not watching anything", out)
+
+    def test_watch_alert_on_verdict_flip(self):
+        results = [
+            {"verdict": "CAUTION", "score": 60, "name": "Funny Money",
+             "needs_clarification": False, "numbers": {},
+             "spoken_script": "Caution. Funny Money scores 60 out of 100. "
+                              "This is a risk screen, not financial advice."},
+            {"verdict": "FAIL", "score": 30, "name": "Funny Money",
+             "needs_clarification": False, "numbers": {},
+             "spoken_script": "Fail. Funny Money scores 30 out of 100. "
+                              "This is a risk screen, not financial advice."},
+        ]
+        cfg = fraud.FraudConfig(environ={
+            "HOTLINE_DAILY_CALL_CAP": "1000",
+            "HOTLINE_CALLS_PER_NUMBER_PER_HOUR": "1000"})
+        s = relay_server.RelaySession(
+            guard=fraud.FraudGuard(config=cfg),
+            llm=llm_chain.LLMChain(environ={}),
+            verdict_fn=lambda q: results.pop(0))
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self.assertIn("Watching Funny Money",
+                      self._say(s, "watch Funny Money"))
+        out = self._say(s, "check Funny Money")
+        self.assertIn("Alert. Funny Money changed from Caution to Fail",
+                      out)

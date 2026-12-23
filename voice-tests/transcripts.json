@@ -1,0 +1,38 @@
+[
+ {
+  "phrase_file": "check-weird-cat.mp3",
+  "spoken": "Check Weird Cat.",
+  "asr_heard": "Check weird cat",
+  "asr_confidence": null,
+  "asr_status": "completed",
+  "agent_reply": "Fail. Weird Cat scores 34 out of 100. It has about 3 thousand dollars of liquidity. Largest on-chain account holds and no labeled holder data clears it single-wallet dump risk. This is a risk screen, not financial advice. Say another token name, or say goodbye.",
+  "latency_ms": null
+ },
+ {
+  "phrase_file": "check-solana.mp3",
+  "spoken": "Check Solana.",
+  "asr_heard": "Check",
+  "asr_confidence": null,
+  "asr_status": "completed",
+  "agent_reply": "I did not catch that. Say a token name like Solana or Weird Cat, or say help.",
+  "latency_ms": null
+ },
+ {
+  "phrase_file": "help.mp3",
+  "spoken": "Help.",
+  "asr_heard": "Help",
+  "asr_confidence": null,
+  "asr_status": "completed",
+  "agent_reply": "Say a demo token name, Solana, Funny Money, Weird Cat, or Ant, and I will check it. Say repeat to hear the last verdict again. Press 1 to repeat, 2 for help, or say goodbye to end.",
+  "latency_ms": null
+ },
+ {
+  "phrase_file": "goodbye.mp3",
+  "spoken": "Goodbye.",
+  "asr_heard": "Goodbye.",
+  "asr_confidence": null,
+  "asr_status": "completed",
+  "agent_reply": "Thanks for calling. Stay safe out there. Goodbye.",
+  "latency_ms": null
+ }
+]

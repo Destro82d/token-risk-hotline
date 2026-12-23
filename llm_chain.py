@@ -59,9 +59,21 @@ _BYE = ("goodbye", "bye", "hang up", "end call", "that is all", "thats all",
 
 def parse_intent_rule(text):
     """Deterministic intent parser. Returns dict with intent in
-    {check_token, yes, no, repeat, help, goodbye, unknown}."""
+    {check_token, exit_quote, watch_token, watchlist, unwatch, yes, no,
+    repeat, help, goodbye, unknown}."""
     raw = (text or "").strip()
     low = re.sub(r"[^a-z0-9 ]+", " ", raw.lower()).strip()
+    # Act layer first: these phrases also contain token names, so they
+    # must win over the generic check_token rules below.
+    if re.search(r"\b(what am i watching|my watchlist|watchlist|"
+                 r"what are you watching)\b", low):
+        return {"intent": "watchlist", "token_query": None, "source": "rule"}
+    if re.search(r"\b(stop watching|remove|unwatch)\b", low):
+        return {"intent": "unwatch", "token_query": raw, "source": "rule"}
+    if re.search(r"\b(exit quote|sell|selling|cash out|get out of)\b", low):
+        return {"intent": "exit_quote", "token_query": raw, "source": "rule"}
+    if re.search(r"\b(watch|track|monitor|alert me)\b", low):
+        return {"intent": "watch_token", "token_query": raw, "source": "rule"}
     # A pasted address or known alias is the strongest signal.
     address, _matched = resolve_token(raw)
     if address:

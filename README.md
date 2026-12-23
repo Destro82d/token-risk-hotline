@@ -5,12 +5,15 @@ deterministic **PASS / CAUTION / FAIL** verdict with the auditable
 numbers behind it. Built for the Twilio Voice AI Hackathon
 (deadline 26 Jan 2027, 01:00 IST).
 
-**Status: deployed core; browser calling implemented, awaiting
-console setup.** The text-chat door works in fixture mode. Browser
-voice calling (`/token` JWT minting + Voice JS SDK page) is in code
-and tests; it activates once the four `TWILIO_*` browser-call env
-vars below are set (API key + TwiML App, see setup). No credit is
-spent by this code until a real call connects.
+**Status: LIVE.** https://token-risk-hotline-production.up.railway.app/
+— live verdict mode (CoinGecko key in host env), browser voice call
+enabled (`/health` reports `browser_call: true`), and a US Twilio
+number wired to `POST /twiml` with signature validation active. The
+number itself is shared in the hackathon submission, not this public
+repo, so promo credit cannot be drained by scrapers; daily call cap
+(50 in production) and the fraud guards below bound worst-case burn,
+with a $3 reserve kept for judging. Text chat, browser call, and
+phone call all reach the same agent.
 
 ## Architecture
 
@@ -80,7 +83,7 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 26 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 43 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
@@ -152,6 +155,22 @@ Never commit real keys; `.gitignore` covers `.env*`.
    the zero-risk fallback and are labelled demo data in the greeting
    flow. Never present fixture numbers as live.
 
+## Act layer (2026-12-23 pass 3): exit quote + watch
+
+A verdict alone is advice. After any verdict the caller can act:
+- **"Exit quote" / "what if I sell Solana"** — deterministic estimate
+  of selling about $500 from current liquidity (the engine's
+  `exit_impact_500_pct`): fixture Weird Cat ≈ **30.5%** price impact
+  vs Wrapped SOL **<0.1%**. Missing liquidity data → the agent says it
+  cannot quote and will not guess. Always "an estimate, not a trade"
+  + not-financial-advice.
+- **"Watch it" / "watch Weird Cat"** — adds the token to a per-call
+  watchlist (max 5, nothing stored after the call, no outbound
+  messages, no spend). Re-checking a watched token whose verdict
+  flipped announces **"Alert. X changed from Caution to Fail"** before
+  the fresh verdict. "What am I watching" lists it; "stop watching X"
+  removes it.
+
 ## Improvement pass 1 (2026-12-23)
 
 Live profiling found verdicts taking 8–10 s (Solana >30 s): sequential
@@ -191,33 +210,35 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 
 ## Submission checklist
 
-- [ ] Repo public with licence file present (MIT `LICENSE` included —
-      confirm copyright holder before publishing)
-- [ ] README with architecture + how to run (this file)
-- [ ] Demo video **< 3 minutes**, live phone call in the **first 15
-      seconds**, verdict audible, numbers shown
-- [ ] Working phone number **and** browser door (chat works;
-      Voice SDK call wired in code, needs API key + TwiML App)
+- [x] Repo public with MIT `LICENSE`
+- [x] README with architecture + how to run (this file)
+- [ ] Demo video **< 3 minutes**, live phone/browser call in the
+      **first 15 seconds**, verdict + exit quote audible, numbers shown
+- [x] Working phone number (in submission, not repo) **and** browser
+      door (chat + Voice SDK call live)
 - [ ] Devpost entry: problem, deterministic-engine differentiator
       (LLM never invents numbers), Twilio products used
       (Voice, Conversation Relay, Voice JS SDK)
 - [ ] Eligibility/rules re-checked on the live hackathon page before
       submitting; deadline 26 Jan 2027 01:00 IST
-- [ ] No secrets in repo history; keys only in host env vars
+- [x] No secrets in repo; keys only in host env vars (secret-scanned
+      before every push)
 
 ## Blockers / untested paths
 
-- **Browser calling needs console setup** — Standard API key +
-  TwiML App created in Twilio Console and the four `TWILIO_*` env
-  vars set on the host (step 5 above). Until then `/token` returns
-  501 and the page's call button stays disabled; chat still works.
-- **Untested live:** Conversation Relay protocol against real Twilio
-  (message/attribute shapes are from the documented protocol shape,
-  not a live call), Voice JS SDK call end-to-end (`/token` JWT shape
-  and signature are unit-tested against the documented format),
-  LLM providers (no keys used; endpoints/models env-overridable),
-  live CoinGecko mode through this wrapper (agent's live mode itself
-  was proven in its own project; this wrapper defaults to fixtures).
+- **Barge-in fix live, real-voice confirmation pending:** pass 2 fixed
+  the interrupt handling (invalid interruptible value, blocked loop,
+  stale-speech cancel; tests green, build `pass3-act-layer` includes
+  it). One short real browser/phone call still needs to confirm it
+  end to end; synthetic-voice loop (`voice-tests/`) proves
+  TTS→ASR→agent, and token names are the weak link — the agent
+  clarifies, never guesses.
+- LLM providers unconfigured in production (`llm_providers: []` on
+  `/health`) by design: the rule parser + deterministic engine carry
+  the hotline with zero LLM keys.
+- CoinGecko Analyst key expires 2026-12-31; before judging, either a
+  renewed key in host env or fixture demo tokens (labelled demo data)
+  carry the demo — never present fixture numbers as live.
 - WebSocket fragmentation: Relay sends whole JSON messages; the frame
   loop treats each text frame as one message (FIN-bit reassembly is
   simplified). Revisit if a live call shows fragmented frames.

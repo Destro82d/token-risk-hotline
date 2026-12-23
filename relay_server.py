@@ -44,8 +44,10 @@ GREETING = ("Welcome to the Token Risk Hotline. Say, check Weird Cat, "
             "caution, or fail verdict with the numbers behind it. "
             "Say help anytime.")
 HELP = ("Try saying, check Solana, check Funny Money, check Weird Cat, "
-        "or check Ant. You can also paste a Solana token address in "
-        "the chat. Say repeat to hear the last verdict again, press 1 "
+        "or check Ant. After a verdict, say exit quote to hear what "
+        "selling about five hundred dollars would cost you in price "
+        "impact, or say watch it and I will flag a verdict change on "
+        "this call. Say repeat to hear the last verdict again, press 1 "
         "to repeat, 2 for help, or say goodbye to end.")
 GOODBYE = ("Thanks for calling the Token Risk Hotline. Check before "
            "you ape. Goodbye.")
@@ -58,7 +60,7 @@ PROGRESS = "Still checking the liquidity and holders. One moment."
 # names, verdict words, and control phrases bias transcription.
 HINTS = ("check, token, Solana, Funny Money, Weird Cat, Ant, "
          "pass, caution, fail, liquidity, holders, repeat, help, "
-         "goodbye, yes, no")
+         "goodbye, yes, no, exit quote, sell, watch, watchlist")
 
 
 def split_sentences(text):
@@ -99,6 +101,8 @@ class RelaySession:
         self.last_script = None
         self.last_meta = {}
         self.pending_candidate = None
+        self.watchlist = []  # [{name, verdict, score}] this call only
+        self.last_result = None
         self.unknown_streak = 0
         self.ended = False
         self.blocked = False
@@ -182,6 +186,17 @@ class RelaySession:
             return prefix + text_tokens(script)
         script = result["spoken_script"]
         if not result.get("needs_clarification"):
+            self.last_result = result
+            # Watch alert: a watched token whose verdict flipped since
+            # it was added is announced before the fresh verdict.
+            for entry in self.watchlist:
+                if entry["name"] == result.get("name"):
+                    if entry["verdict"] != result["verdict"]:
+                        script = (f"Alert. {entry['name']} changed from "
+                                  f"{entry['verdict'].title()} to "
+                                  f"{result['verdict'].title()}. " + script)
+                    entry["verdict"] = result["verdict"]
+                    entry["score"] = result.get("score")
             self.unknown_streak = 0
             script = self.llm.rephrase_verdict(
                 script, result["verdict"].title())
@@ -193,6 +208,103 @@ class RelaySession:
                   mode=result.get("mode"), cached=result.get("cached"),
                   latency_ms=result.get("latency_ms"))
         return prefix + text_tokens(script)
+
+    def _resolve_for_action(self, query):
+        """Verdict for an act-layer request, or (None, clarification)."""
+        result = self.verdict_fn(query)
+        if result.get("needs_clarification"):
+            # "watch it" / "exit quote" with no name: use last checked.
+            if self.last_result is not None:
+                return self.last_result, None
+            return None, result["spoken_script"]
+        self.last_result = result
+        return result, None
+
+    def _exit_quote(self, query):
+        result, clarify = self._resolve_for_action(query)
+        if result is None:
+            self.last_script = clarify
+            return text_tokens(clarify)
+        name = result.get("name") or "That token"
+        impact = (result.get("numbers") or {}).get("exit_impact_500_pct")
+        if impact is None:
+            script = (f"I cannot quote an exit for {name} right now. "
+                      "The liquidity data needed for an honest estimate "
+                      "is missing, and I will not guess. This is a risk "
+                      "screen, not financial advice.")
+        else:
+            spoken_impact = ("less than a tenth of one percent"
+                             if impact < 0.1 else
+                             f"about {impact:.1f} percent")
+            verdict_word = result["verdict"].title()
+            script = (f"Exit quote for {name}. Selling about five "
+                      f"hundred dollars worth would move the price "
+                      f"{spoken_impact} against you, before fees. "
+                      f"The verdict is still {verdict_word}, "
+                      f"{result.get('score')} out of 100. That is an "
+                      "estimate from current liquidity, not a trade. "
+                      "This is a risk screen, not financial advice.")
+        self.last_script = script
+        log_event("exit_quote", self.caller_id,
+                  self.guard.config.hash_salt,
+                  verdict=result["verdict"], impact_500_pct=impact)
+        return text_tokens(script)
+
+    def _watch(self, query):
+        result, clarify = self._resolve_for_action(query)
+        if result is None:
+            self.last_script = clarify
+            return text_tokens(clarify)
+        name = result.get("name") or "That token"
+        existing = [e for e in self.watchlist if e["name"] == name]
+        if existing:
+            existing[0]["verdict"] = result["verdict"]
+            existing[0]["score"] = result.get("score")
+        elif len(self.watchlist) >= 5:
+            script = ("Your watchlist on this call is full at five "
+                      "tokens. Say, stop watching, plus a name, to "
+                      "make room.")
+            self.last_script = script
+            return text_tokens(script)
+        else:
+            self.watchlist.append({"name": name,
+                                   "verdict": result["verdict"],
+                                   "score": result.get("score")})
+        script = (f"Watching {name}. It is {result['verdict'].title()} "
+                  f"at {result.get('score')} out of 100 right now. "
+                  "Ask me to check it again on this call and I will "
+                  "flag it first if the verdict has changed. Say, "
+                  "what am I watching, anytime.")
+        self.last_script = script
+        log_event("watch", self.caller_id, self.guard.config.hash_salt,
+                  verdict=result["verdict"])
+        return text_tokens(script)
+
+    def _watchlist(self):
+        if not self.watchlist:
+            script = ("You are not watching anything on this call yet. "
+                      "Check a token, then say, watch it.")
+        else:
+            items = ", ".join(
+                f"{e['name']}, {e['verdict'].title()} at {e['score']}"
+                for e in self.watchlist)
+            script = f"On this call you are watching: {items}."
+        self.last_script = script
+        return text_tokens(script)
+
+    def _unwatch(self, query):
+        result, _clarify = self._resolve_for_action(query)
+        name = result.get("name") if result else None
+        before = len(self.watchlist)
+        self.watchlist = [e for e in self.watchlist
+                          if e["name"] != name]
+        if len(self.watchlist) < before:
+            script = f"Stopped watching {name}."
+        else:
+            script = ("That token is not on your watchlist on this "
+                      "call. Say, what am I watching, to hear the list.")
+        self.last_script = script
+        return text_tokens(script)
 
     def _answer(self, text):
         self.last_meta = {}
@@ -211,6 +323,16 @@ class RelaySession:
             return text_tokens(
                 "No problem. Say a token name like Solana, Funny "
                 "Money, Weird Cat, or Ant.")
+        if kind == "exit_quote":
+            self.pending_candidate = None
+            return self._exit_quote(intent.get("token_query") or text)
+        if kind == "watch_token":
+            self.pending_candidate = None
+            return self._watch(intent.get("token_query") or text)
+        if kind == "watchlist":
+            return self._watchlist()
+        if kind == "unwatch":
+            return self._unwatch(intent.get("token_query") or text)
         if kind == "check_token":
             self.pending_candidate = None
             return self._check_token(intent.get("token_query") or text)
@@ -521,7 +643,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass2-bargein-e2e",
+                {"status": "ok", "build": "pass3-act-layer",
                  "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
