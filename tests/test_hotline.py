@@ -537,7 +537,22 @@ class ActLayerTests(unittest.TestCase):
                  "watch it": "watch_token",
                  "what am I watching": "watchlist",
                  "stop watching Weird Cat": "unwatch",
-                 "check Solana": "check_token"}
+                 "check Solana": "check_token",
+                 # Dec 24 voice-variant pass: watchlist noun must not
+                 # hijack add/remove; wider exit/watch phrasings.
+                 "add it to my watchlist": "watch_token",
+                 "put Weird Cat on my watch list": "watch_token",
+                 "keep an eye on it": "watch_token",
+                 "remove Weird Cat from my watchlist": "unwatch",
+                 "take Weird Cat off my watchlist": "unwatch",
+                 "stop tracking it": "unwatch",
+                 "list my watched tokens": "watchlist",
+                 "how much would I lose if I sold": "exit_quote",
+                 "what's the exit cost": "exit_quote",
+                 "quote me an exit": "exit_quote",
+                 "what's my exit": "exit_quote",
+                 "how hard is it to exit Weird Cat": "exit_quote",
+                 "watch out, is Weird Cat a scam": "check_token"}
         for text, expected in cases.items():
             self.assertEqual(llm_chain.parse_intent_rule(text)["intent"],
                              expected, text)

@@ -64,15 +64,27 @@ def parse_intent_rule(text):
     raw = (text or "").strip()
     low = re.sub(r"[^a-z0-9 ]+", " ", raw.lower()).strip()
     # Act layer first: these phrases also contain token names, so they
-    # must win over the generic check_token rules below.
-    if re.search(r"\b(what am i watching|my watchlist|watchlist|"
-                 r"what are you watching)\b", low):
-        return {"intent": "watchlist", "token_query": None, "source": "rule"}
-    if re.search(r"\b(stop watching|remove|unwatch)\b", low):
+    # must win over the generic check_token rules below. Order matters
+    # (Dec 24 voice-variant pass): the noun "watchlist" must not hijack
+    # add/remove phrasings ("add it to my watchlist" adds, "remove X
+    # from my watchlist" removes; only a bare list request lists), and
+    # "watch out" is a warning, not a watch request.
+    if re.search(r"\b(stop (watching|tracking|monitoring)|unwatch|remove|"
+                 r"take .+ off|drop .+ from)\b", low):
         return {"intent": "unwatch", "token_query": raw, "source": "rule"}
-    if re.search(r"\b(exit quote|sell|selling|cash out|get out of)\b", low):
+    if re.search(r"\b(add|put)\b.*\bwatch ?list\b", low) or \
+            re.search(r"\bkeep an eye on\b", low):
+        return {"intent": "watch_token", "token_query": raw, "source": "rule"}
+    if re.search(r"\b(what am i watching|my watch ?list|watchlist|"
+                 r"what are you watching|list my watched|"
+                 r"watched tokens)\b", low):
+        return {"intent": "watchlist", "token_query": None, "source": "rule"}
+    if re.search(r"\b(exit|sell|sold|selling|cash out|get out of)\b", low) \
+            and not re.search(r"\bexit (the )?(call|hotline)\b", low):
         return {"intent": "exit_quote", "token_query": raw, "source": "rule"}
-    if re.search(r"\b(watch|track|monitor|alert me)\b", low):
+    if re.search(r"\b(track|monitor|alert me)\b", low) or \
+            (re.search(r"\bwatch\b", low)
+             and not re.search(r"\bwatch out\b", low)):
         return {"intent": "watch_token", "token_query": raw, "source": "rule"}
     # A pasted address or known alias is the strongest signal.
     address, _matched = resolve_token(raw)

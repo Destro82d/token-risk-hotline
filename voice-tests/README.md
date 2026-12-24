@@ -41,3 +41,15 @@ results in `transcripts.json`:
   from a machine with direct internet.
 - Note: asr.1 ≠ Twilio ConversationRelay STT; Twilio has recognition
   hints for demo token names, asr.1 test had none.
+
+## Act-intent variants (2026-12-24, pass4-voice-act)
+37 judge-style phrasings for exit quote / watch / watchlist / unwatch
+(+ mishearings) driven through a real local session, before → after
+the intent-pattern fix: **23 pass / 2 clarify / 12 wrong-or-missed →
+36 / 1 / 0**. Synthetic TTS (tts.1) → ASR (asr.1) → agent for six
+canonical act lines ("Exit quote.", "What if I sell Weird Cat?",
+"Watch it.", "Keep an eye on it.", "What am I watching?",
+"Stop watching Weird Cat."): **6/6** heard correctly, correct intent,
+correct reply (`transcripts-act.json`; audio kept out of the repo).
+Still not proven: Twilio's own STT / real-call audio / barge-in —
+one short real call remains the open check.

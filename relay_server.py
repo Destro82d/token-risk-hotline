@@ -60,7 +60,8 @@ PROGRESS = "Still checking the liquidity and holders. One moment."
 # names, verdict words, and control phrases bias transcription.
 HINTS = ("check, token, Solana, Funny Money, Weird Cat, Ant, "
          "pass, caution, fail, liquidity, holders, repeat, help, "
-         "goodbye, yes, no, exit quote, sell, watch, watchlist")
+         "goodbye, yes, no, exit quote, sell, watch it, watchlist, "
+         "what am I watching, stop watching, keep an eye on it")
 
 
 def split_sentences(text):
@@ -643,7 +644,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass3-act-layer",
+                {"status": "ok", "build": "pass4-voice-act",
                  "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),

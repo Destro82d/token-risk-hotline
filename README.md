@@ -171,6 +171,19 @@ A verdict alone is advice. After any verdict the caller can act:
   the fresh verdict. "What am I watching" lists it; "stop watching X"
   removes it.
 
+Pass 4 (2026-12-24, `pass4-voice-act`): voice-variant hardening of
+the act intents. A 37-phrasing judge-style set (exit / watch /
+watchlist / unwatch + mishearings, driven through a real session)
+went **23 pass / 2 clarify / 12 wrong-or-missed → 36 / 1 / 0**. The
+biggest gap: the noun "watchlist" hijacked add/remove phrasings
+("add it to my watchlist" listed instead of adding; "remove X from
+my watchlist" listed instead of removing). Also added: sold / exit
+cost / my exit / quote me an exit, keep-an-eye-on, list-my-watched,
+stop-tracking, and a "watch out" guard (a warning is not a watch
+request). Synthetic TTS→ASR→agent loop for the new intents: 6/6
+(`voice-tests/transcripts-act.json`). Judge demo runbook:
+`DEMO_SCRIPT.md`.
+
 ## Improvement pass 1 (2026-12-23)
 
 Live profiling found verdicts taking 8–10 s (Solana >30 s): sequential
@@ -228,7 +241,7 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 
 - **Barge-in fix live, real-voice confirmation pending:** pass 2 fixed
   the interrupt handling (invalid interruptible value, blocked loop,
-  stale-speech cancel; tests green, build `pass3-act-layer` includes
+  stale-speech cancel; tests green, build `pass4-voice-act` includes
   it). One short real browser/phone call still needs to confirm it
   end to end; synthetic-voice loop (`voice-tests/`) proves
   TTS→ASR→agent, and token names are the weak link — the agent

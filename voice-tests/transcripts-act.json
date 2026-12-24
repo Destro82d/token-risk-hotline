@@ -1,0 +1,56 @@
+[
+ {
+  "spoken": "Exit quote.",
+  "expected_intent": "exit_quote",
+  "asr_heard": "Exit quote,",
+  "asr_status": "completed",
+  "intent": "exit_quote",
+  "pass": true,
+  "agent_reply": "Exit quote for Weird Cat. Selling about five hundred dollars worth would move the price about 30.5 percent against you, before fees. The verdict is still Fail, 21 out of 100. That is an estimate from current liquidity, not a trade. This is a risk screen, not financial advice."
+ },
+ {
+  "spoken": "What if I sell Weird Cat?",
+  "expected_intent": "exit_quote",
+  "asr_heard": "What if I sell weird cat",
+  "asr_status": "completed",
+  "intent": "exit_quote",
+  "pass": true,
+  "agent_reply": "Exit quote for Weird Cat. Selling about five hundred dollars worth would move the price about 30.5 percent against you, before fees. The verdict is still Fail, 21 out of 100. That is an estimate from current liquidity, not a trade. This is a risk screen, not financial advice."
+ },
+ {
+  "spoken": "Watch it.",
+  "expected_intent": "watch_token",
+  "asr_heard": "Watch it",
+  "asr_status": "completed",
+  "intent": "watch_token",
+  "pass": true,
+  "agent_reply": "Watching Weird Cat. It is Fail at 21 out of 100 right now. Ask me to check it again on this call and I will flag it first if the verdict has changed. Say, what am I watching, anytime."
+ },
+ {
+  "spoken": "Keep an eye on it.",
+  "expected_intent": "watch_token",
+  "asr_heard": "Keep an eye on it.",
+  "asr_status": "completed",
+  "intent": "watch_token",
+  "pass": true,
+  "agent_reply": "Watching Weird Cat. It is Fail at 21 out of 100 right now. Ask me to check it again on this call and I will flag it first if the verdict has changed. Say, what am I watching, anytime."
+ },
+ {
+  "spoken": "What am I watching?",
+  "expected_intent": "watchlist",
+  "asr_heard": "What am I watching?",
+  "asr_status": "completed",
+  "intent": "watchlist",
+  "pass": true,
+  "agent_reply": "On this call you are watching: Weird Cat, Fail at 21."
+ },
+ {
+  "spoken": "Stop watching Weird Cat.",
+  "expected_intent": "unwatch",
+  "asr_heard": "Stop watching weird cat.",
+  "asr_status": "completed",
+  "intent": "unwatch",
+  "pass": true,
+  "agent_reply": "Stopped watching Weird Cat."
+ }
+]
