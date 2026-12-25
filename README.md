@@ -3,7 +3,9 @@
 Call (or chat with) a hotline, name a Solana token, and hear a
 deterministic **PASS / CAUTION / FAIL** verdict with the auditable
 numbers behind it. Built for the Twilio Voice AI Hackathon
-(deadline 26 Jan 2027, 01:00 IST).
+(official deadline 25 Jan 2027, 5 pm Pacific = 26 Jan 06:30 IST;
+internal submit target 26 Jan 01:00 IST). Devpost entry draft:
+`SUBMISSION.md` (rules re-verified live 2026-12-25).
 
 **Status: LIVE.** https://token-risk-hotline-production.up.railway.app/
 — live verdict mode (CoinGecko key in host env), browser voice call
@@ -199,6 +201,20 @@ confirmation flow for medium-confidence matches — never a silent
 guess. Greeting/help/goodbye polished; setup no longer double-greets
 (welcomeGreeting owns it); relay errors recover out loud.
 
+Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
+field-by-field in `SUBMISSION.md` against the live official rules —
+10/11 fields paste-ready (architecture diagram optional), elevator
+pitch measured 187/200 chars, phone/video as hand-fill placeholders.
+Rules check corrected two assumptions: official deadline is 26 Jan
+2027 06:30 IST (01:00 IST stays as the internal buffer target), and
+**promo credit expires at the deadline (25 Jan 5 pm Pacific), before
+judging (4–16 Feb)** — the $3 reserve may not fund judging-week
+calls; confirm applied-credit behaviour in the Twilio console, chat
+door is the $0 judging fallback. Also from the rules: pre-existing
+projects must explain significant modification during the period
+(the CoinGecko scoring agent predates it; all voice work is new) —
+stated in the draft.
+
 ## Cost model
 
 Planning figure: **$0.0785/min all-in** (voice + Conversation Relay
@@ -229,11 +245,14 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
       **first 15 seconds**, verdict + exit quote audible, numbers shown
 - [x] Working phone number (in submission, not repo) **and** browser
       door (chat + Voice SDK call live)
-- [ ] Devpost entry: problem, deterministic-engine differentiator
-      (LLM never invents numbers), Twilio products used
-      (Voice, Conversation Relay, Voice JS SDK)
-- [ ] Eligibility/rules re-checked on the live hackathon page before
-      submitting; deadline 26 Jan 2027 01:00 IST
+- [x] Devpost entry drafted field-by-field (`SUBMISSION.md`,
+      2026-12-25): act-layer framing, deterministic-engine
+      differentiator, Twilio products used; phone number and video
+      URL are hand-fill placeholders, never in this repo
+- [x] Eligibility/rules re-checked live 2026-12-25
+      (twilio.devpost.com/rules): India not excluded, Track 1,
+      video public YouTube <3 min, judging 4–16 Feb 2027.
+      Re-check once more on submission day
 - [x] No secrets in repo; keys only in host env vars (secret-scanned
       before every push)
 
@@ -252,6 +271,12 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 - CoinGecko Analyst key expires 2026-12-31; before judging, either a
   renewed key in host env or fixture demo tokens (labelled demo data)
   carry the demo — never present fixture numbers as live.
+- Promo credit expires 25 Jan 2027 5 pm Pacific (rules, verified
+  2026-12-25), before judging 4–16 Feb: confirm in the Twilio
+  console whether applied credit survives that date; if not, phone
+  and browser-voice doors need another funding decision before
+  judging, and the chat door is the $0 fallback. No card/spend
+  without the owner's explicit yes.
 - WebSocket fragmentation: Relay sends whole JSON messages; the frame
   loop treats each text frame as one message (FIN-bit reassembly is
   simplified). Revisit if a live call shows fragmented frames.
