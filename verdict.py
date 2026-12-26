@@ -235,10 +235,54 @@ def _spoken_money(value):
 _LONG_TOKEN_RE = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
 
 
+def _share_phrase(pct):
+    """Qualitative spoken share for a holder percentage. The exact
+    figure stays in the structured result; speech keeps at most the
+    score, 100 and liquidity as numbers."""
+    if pct is not None and pct > 50:
+        return "more than half the supply"
+    return "a large share of the supply"
+
+
+def _holder_spoken_reason(text):
+    """Clean spoken sentence for a holder-risk line, or None.
+
+    The generic digit-stripping below garbles these: "Largest
+    on-chain account holds 62.4% and no labeled holder data clears
+    it" became "holds and no labeled holder data clears it". Map
+    each holder shape the rubric emits to a natural, TTS-friendly
+    sentence instead (no digits, symbols or LP/API jargon)."""
+    raw = text or ""
+    pct_match = re.search(r"(\d+(?:\.\d+)?)\s*%", raw)
+    pct = float(pct_match.group(1)) if pct_match else None
+    if re.search(r"largest on-chain account holds", raw, re.I):
+        return ("A single on-chain account holds "
+                f"{_share_phrase(pct)}, and no labeled holder data "
+                "clears it, so one wallet could dump the price")
+    if re.search(r"largest non-LP holder controls", raw, re.I):
+        return ("The largest holder controls "
+                f"{_share_phrase(pct)}, so one wallet could dump "
+                "the price")
+    if re.search(r"top-?10 holders control", raw, re.I):
+        return f"The top ten holders control {_share_phrase(pct)}"
+    if re.search(r"holder concentration unknown", raw, re.I):
+        return ("Holder concentration is unknown because top-holder "
+                "data is missing")
+    if re.search(r"holder cross-check disagrees", raw, re.I):
+        return ("Holder data sources disagree, so the on-chain "
+                "figures were used")
+    if re.search(r"holder count not reported", raw, re.I):
+        return "The holder count was not reported for this token"
+    return None
+
+
 def _sanitise_reason(text):
     """Make an agent risk/hard-fail line safe to speak: drop long
     addresses, digits, symbols and markdown. The auditable numbers
     live in the structured result, not in the spoken reasons."""
+    holder = _holder_spoken_reason(text)
+    if holder:
+        return holder
     text = _LONG_TOKEN_RE.sub("a delegate address", text or "")
     text = re.sub(r"\([^)]*\)", "", text)  # drop parenthetical asides
     text = re.sub(r"[\d$%#*_`>\[\]()]", "", text)

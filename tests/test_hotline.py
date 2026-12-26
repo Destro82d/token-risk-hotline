@@ -74,6 +74,68 @@ class SpokenScriptTests(unittest.TestCase):
             self.assertLessEqual(len(numbers), 3, script)
 
 
+class HolderRiskPhrasingTests(unittest.TestCase):
+    """Dec 26: holder-risk lines were garbled by digit-stripping,
+    e.g. live "Largest on-chain account holds and no labeled holder
+    data clears it single-wallet dump risk." Lock clean phrasing
+    for every holder shape the rubric emits."""
+
+    CASES = {
+        "Largest on-chain account holds 62.4% and no labeled holder "
+        "data clears it — single-wallet dump risk (chain-verified).":
+            "A single on-chain account holds more than half the "
+            "supply, and no labeled holder data clears it, so one "
+            "wallet could dump the price",
+        "Largest non-LP holder controls 71.2% — single-wallet dump risk.":
+            "The largest holder controls more than half the supply, "
+            "so one wallet could dump the price",
+        "Top-10 holders control 68.3% of supply (on-chain).":
+            "The top ten holders control more than half the supply",
+        "Top-10 holders control 41.0% of supply (per CoinGecko).":
+            "The top ten holders control a large share of the supply",
+        "Holder concentration unknown — top-holder data missing, scored 0.":
+            "Holder concentration is unknown because top-holder "
+            "data is missing",
+        "Holder cross-check disagrees: CoinGecko top-10 40.0% vs "
+        "chain 65.0% — chain wins.":
+            "Holder data sources disagree, so the on-chain figures "
+            "were used",
+        "Holder count not reported by the API for this token.":
+            "The holder count was not reported for this token",
+    }
+
+    def test_holder_shapes_speak_cleanly(self):
+        for raw, expected in self.CASES.items():
+            clean = verdict._sanitise_reason(raw)
+            self.assertEqual(clean, expected, raw)
+            self.assertNotRegex(clean, r"[\d$%#*_`>\[\]/]")
+            for garble in ("holds and", "controls single",
+                           "missing scored", "vs chain chain"):
+                self.assertNotIn(garble, clean)
+
+    def test_holder_reason_in_all_verdict_classes(self):
+        holder_fail = ("Largest on-chain account holds 62.4% and no "
+                       "labeled holder data clears it — single-wallet "
+                       "dump risk (chain-verified).")
+        top10_risk = "Top-10 holders control 68.3% of supply (on-chain)."
+        shapes = {
+            "PASS": {"risks": [top10_risk]},
+            "CAUTION": {"risks": [top10_risk]},
+            "FAIL": {"hard_fails": [holder_fail]},
+        }
+        for label, sidecar in shapes.items():
+            sidecar.setdefault("components", [])
+            script = verdict.build_spoken_script(
+                "Weird Cat", label, 34, 3_000, sidecar)
+            self.assertTrue(script.startswith(label.title() + "."),
+                            script)
+            self.assertNotIn("holds and", script)
+            self.assertNotIn("controls single", script)
+            self.assertIn("more than half the supply", script)
+            numbers = re.findall(r"\d+(?:\.\d+)?", script)
+            self.assertLessEqual(len(numbers), 3, script)
+
+
 class IntentParserTests(unittest.TestCase):
     def test_rule_intents(self):
         cases = {
