@@ -210,13 +210,42 @@ class RelaySession:
                   latency_ms=result.get("latency_ms"))
         return prefix + text_tokens(script)
 
+    # Words that carry no token name in an act request. If stripping
+    # them leaves nothing, the caller named no token ("watch it",
+    # "exit quote please", "how much would I lose if I sold") and the
+    # last checked token is the honest referent. Any leftover word is
+    # a name attempt we failed to resolve ("exit quote for
+    # BananaCoin", "watch Solana and Weird Cat"): clarify, never
+    # silently act on the last token instead (Dec 27 act-guard pass;
+    # live before-fix, BananaCoin quoted/watched Weird Cat).
+    _ACT_FILLER = frozenset(
+        "exit quote sell sold selling cash out get of watch watching "
+        "watchlist list add put keep an eye on track tracking monitor "
+        "monitoring alert me stop unwatch remove take off drop from "
+        "my it that this them those please what if i how much would "
+        "lose cost for to a the can you do does happen happens when "
+        "need want like price tell give and or in is are be worth "
+        "dollars dollar five hundred again now changes change".split())
+
+    @classmethod
+    def _is_bare_act_reference(cls, query):
+        words = re.sub(r"[^a-z0-9 ]+", " ", (query or "").lower()).split()
+        return all(w in cls._ACT_FILLER or w.isdigit() for w in words)
+
     def _resolve_for_action(self, query):
         """Verdict for an act-layer request, or (None, clarification)."""
         result = self.verdict_fn(query)
         if result.get("needs_clarification"):
-            # "watch it" / "exit quote" with no name: use last checked.
-            if self.last_result is not None:
+            # Bare reference with no name: use last checked token.
+            if self.last_result is not None and \
+                    self._is_bare_act_reference(query):
                 return self.last_result, None
+            candidate = result.get("candidate")
+            if candidate:
+                return None, (
+                    "I could not identify that token, and I will not "
+                    f"guess. Did you mean {candidate['name']}? Say, "
+                    f"check {candidate['name']}, first, then ask again.")
             return None, result["spoken_script"]
         self.last_result = result
         return result, None
@@ -294,8 +323,12 @@ class RelaySession:
         return text_tokens(script)
 
     def _unwatch(self, query):
-        result, _clarify = self._resolve_for_action(query)
-        name = result.get("name") if result else None
+        result, clarify = self._resolve_for_action(query)
+        if result is None:
+            # Named an unresolvable token: remove nothing, clarify.
+            self.last_script = clarify
+            return text_tokens(clarify)
+        name = result.get("name")
         before = len(self.watchlist)
         self.watchlist = [e for e in self.watchlist
                           if e["name"] != name]
@@ -644,7 +677,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass6-holder-phrasing",
+                {"status": "ok", "build": "pass7-act-guard",
                  "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),

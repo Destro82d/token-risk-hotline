@@ -670,3 +670,69 @@ class ActLayerTests(unittest.TestCase):
         out = self._say(s, "check Funny Money")
         self.assertIn("Alert. Funny Money changed from Caution to Fail",
                       out)
+
+
+class ActGuardTests(unittest.TestCase):
+    """Dec 27 judge-phrasing audit (49 phrasings, 24/9/16 pass/
+    clarify/wrong -> 35/9/5): the act layer must never act on a
+    token the caller did not name. Live before-fix, after checking
+    Weird Cat, "exit quote for BananaCoin" quoted Weird Cat and
+    "watch BananaCoin" watched it."""
+
+    def _say(self, s, text):
+        return spoken(s.handle_message(
+            {"type": "prompt", "voicePrompt": text, "last": True}))
+
+    def _primed(self, watch=False):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self._say(s, "check Weird Cat")
+        if watch:
+            self._say(s, "watch it")
+        return s
+
+    def test_named_unknown_act_clarifies_never_guesses_last(self):
+        for phrase in ("exit quote for BananaCoin", "watch BananaCoin",
+                       "keep an eye on BananaCoin",
+                       "watch Solana and Weird Cat",
+                       "exit quote for Solana and Weird Cat"):
+            s = self._primed()
+            out = self._say(s, phrase)
+            self.assertIn("will not guess", out, phrase)
+            self.assertNotIn("Exit quote for Weird Cat", out, phrase)
+            self.assertNotIn("Watching Weird Cat", out, phrase)
+            self.assertEqual(s.watchlist, [], phrase)
+
+    def test_named_unknown_unwatch_removes_nothing(self):
+        s = self._primed(watch=True)
+        out = self._say(s, "stop watching BananaCoin")
+        self.assertIn("will not guess", out)
+        self.assertEqual([e["name"] for e in s.watchlist], ["Weird Cat"])
+
+    def test_bare_act_reference_still_uses_last_token(self):
+        s = self._primed()
+        self.assertIn("Exit quote for Weird Cat",
+                      self._say(s, "exit quote please"))
+        self.assertIn("Exit quote for Weird Cat",
+                      self._say(s, "how much would I lose if I sold"))
+        self.assertIn("Watching Weird Cat", self._say(s, "watch it"))
+        self.assertIn("Stopped watching Weird Cat",
+                      self._say(s, "stop watching"))
+
+    def test_negated_act_and_exit_call_guards(self):
+        cases = {"don't watch Weird Cat": "unknown",
+                 "don't check Solana": "unknown",
+                 "don't sell me anything, check Weird Cat": "check_token",
+                 "don't exit yet, watch Weird Cat": "watch_token",
+                 "don't stop watching Weird Cat": "watchlist",
+                 "how do I exit this call": "goodbye",
+                 "watch out, is Weird Cat a scam": "check_token",
+                 "check Solana": "check_token"}
+        for text, expected in cases.items():
+            self.assertEqual(llm_chain.parse_intent_rule(text)["intent"],
+                             expected, text)
+        s = self._primed(watch=True)
+        out = self._say(s, "don't stop watching Weird Cat")
+        self.assertIn("you are watching: Weird Cat", out)
+        self.assertEqual([e["name"] for e in s.watchlist], ["Weird Cat"])

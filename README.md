@@ -85,7 +85,7 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 43 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 49 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
@@ -200,6 +200,21 @@ Conversation Relay recognition hints, STT mishearing map ("wired cat",
 confirmation flow for medium-confidence matches — never a silent
 guess. Greeting/help/goodbye polished; setup no longer double-greets
 (welcomeGreeting owns it); relay errors recover out loud.
+
+Pass 7 (2026-12-27, `pass7-act-guard`): judge-phrasing audit of the
+act/verdict intents — 49 fresh first-time-caller phrasings driven
+through a real session went **24 pass / 9 clarify / 16 wrong →
+35 / 9 / 5**. Worst class (11 of 16 wrong): the act layer acted on
+a token the caller did not name — after checking Weird Cat, "exit
+quote for BananaCoin" quoted Weird Cat and "watch BananaCoin"
+watched it (confirmed live before the fix); negated acts ("don't
+watch X") and "exit this call" also fired the opposite action.
+Fix: bare references only ("watch it", "exit quote please") may use
+the last checked token; a named-but-unresolvable or ambiguous token
+clarifies and acts on nothing (unwatch removes nothing), negated
+act verbs clarify or follow the positive instruction, and exiting
+the call says goodbye. Remaining 5 wrong are coverage misses
+(dump / keep tabs / follow / clear / delete), not guesses.
 
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —

@@ -113,9 +113,12 @@ matching, and confirmation for medium confidence. Barge-in: interrupt
 handling so a caller can cut in mid-verdict with "exit quote".
 
 ## Accomplishments that we're proud of
-- 43 automated tests green, fixture mode, no keys or network needed.
+- 49 automated tests green, fixture mode, no keys or network needed.
 - Act-intent voice hardening measured: 37 judge-style phrasings went
-  from 23 pass / 12 wrong-or-missed to 36 pass / 0 wrong.
+  from 23 pass / 12 wrong-or-missed to 36 pass / 0 wrong; a second
+  49-phrasing audit (2026-12-27) went 24 pass / 16 wrong to
+  35 pass / 5 wrong, fixing act requests that named an unknown
+  token silently acting on the last checked token instead.
 - The agent cannot hallucinate a number: verdicts are computed, and
   LLM rephrases are verified digit-by-digit or thrown away.
 - Three doors, one agent: phone, browser voice, text chat.

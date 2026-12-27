@@ -63,6 +63,37 @@ def parse_intent_rule(text):
     repeat, help, goodbye, unknown}."""
     raw = (text or "").strip()
     low = re.sub(r"[^a-z0-9 ]+", " ", raw.lower()).strip()
+    # Guards first (Dec 27 act-guard pass): never act on a reading the
+    # caller negated or did not ask for. "Exit this call" ends the
+    # call, it is not an exit quote; "don't stop watching" keeps the
+    # watch; a negated act verb ("don't watch X") clarifies instead
+    # of doing the opposite, unless a positive instruction follows
+    # ("don't sell me anything, check Weird Cat" checks).
+    if re.search(r"\b(exit|leave|end|finish|close)\b.*\b(call|hotline|"
+                 r"conversation)\b", low) or \
+            re.search(r"\bexit\b.*\bgoodbye\b", low):
+        return {"intent": "goodbye", "token_query": None, "source": "rule"}
+    if re.search(r"\b(don t|do not|never)\s+(stop|remove|unwatch)\b", low):
+        return {"intent": "watchlist", "token_query": None, "source": "rule"}
+    negated = re.search(
+        r"\b(don t|do not|never)\s+(watch|track|monitor|alert|sell|exit|"
+        r"check)\b", low)
+    if negated:
+        verb = negated.group(2)
+        if verb != "check" and re.search(r"\bcheck\b", low) \
+                and resolve_token(raw)[0]:
+            return {"intent": "check_token", "token_query": raw,
+                    "source": "rule"}
+        if verb in ("exit", "sell") and \
+                re.search(r"\b(watch|track|monitor)\b", low) and \
+                not re.search(r"\bwatch out\b", low):
+            return {"intent": "watch_token", "token_query": raw,
+                    "source": "rule"}
+        if verb in ("watch", "track", "monitor", "alert") and \
+                re.search(r"\b(exit|sell)\b", low):
+            return {"intent": "exit_quote", "token_query": raw,
+                    "source": "rule"}
+        return {"intent": "unknown", "token_query": None, "source": "rule"}
     # Act layer first: these phrases also contain token names, so they
     # must win over the generic check_token rules below. Order matters
     # (Dec 24 voice-variant pass): the noun "watchlist" must not hijack
