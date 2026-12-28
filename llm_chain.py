@@ -59,8 +59,8 @@ _BYE = ("goodbye", "bye", "hang up", "end call", "that is all", "thats all",
 
 def parse_intent_rule(text):
     """Deterministic intent parser. Returns dict with intent in
-    {check_token, exit_quote, watch_token, watchlist, unwatch, yes, no,
-    repeat, help, goodbye, unknown}."""
+    {check_token, exit_quote, watch_token, watchlist, unwatch,
+    clear_watchlist, yes, no, repeat, help, goodbye, unknown}."""
     raw = (text or "").strip()
     low = re.sub(r"[^a-z0-9 ]+", " ", raw.lower()).strip()
     # Guards first (Dec 27 act-guard pass): never act on a reading the
@@ -73,24 +73,25 @@ def parse_intent_rule(text):
                  r"conversation)\b", low) or \
             re.search(r"\bexit\b.*\bgoodbye\b", low):
         return {"intent": "goodbye", "token_query": None, "source": "rule"}
-    if re.search(r"\b(don t|do not|never)\s+(stop|remove|unwatch)\b", low):
+    if re.search(r"\b(don t|do not|never)\s+(stop|remove|unwatch|"
+                 r"unfollow|delete|clear)\b", low):
         return {"intent": "watchlist", "token_query": None, "source": "rule"}
     negated = re.search(
         r"\b(don t|do not|never)\s+(watch|track|monitor|alert|sell|exit|"
-        r"check)\b", low)
+        r"check|dump|follow)\b", low)
     if negated:
         verb = negated.group(2)
         if verb != "check" and re.search(r"\bcheck\b", low) \
                 and resolve_token(raw)[0]:
             return {"intent": "check_token", "token_query": raw,
                     "source": "rule"}
-        if verb in ("exit", "sell") and \
-                re.search(r"\b(watch|track|monitor)\b", low) and \
+        if verb in ("exit", "sell", "dump") and \
+                re.search(r"\b(watch|track|monitor|follow)\b", low) and \
                 not re.search(r"\bwatch out\b", low):
             return {"intent": "watch_token", "token_query": raw,
                     "source": "rule"}
-        if verb in ("watch", "track", "monitor", "alert") and \
-                re.search(r"\b(exit|sell)\b", low):
+        if verb in ("watch", "track", "monitor", "alert", "follow") and \
+                re.search(r"\b(exit|sell|dump)\b", low):
             return {"intent": "exit_quote", "token_query": raw,
                     "source": "rule"}
         return {"intent": "unknown", "token_query": None, "source": "rule"}
@@ -100,20 +101,49 @@ def parse_intent_rule(text):
     # add/remove phrasings ("add it to my watchlist" adds, "remove X
     # from my watchlist" removes; only a bare list request lists), and
     # "watch out" is a warning, not a watch request.
-    if re.search(r"\b(stop (watching|tracking|monitoring)|unwatch|remove|"
-                 r"take .+ off|drop .+ from)\b", low):
+    # Dec 28 synonym pass: the 5 coverage families left from Dec 27
+    # (dump / keep tabs / follow / clear / delete), each guarded so a
+    # question about the thing is not read as doing the thing:
+    # "dump risk" / "who can dump X" is a check, "follow up on X"
+    # rechecks, bare "clear" clarifies.
+    if re.search(r"\b(clear|delete|empty|wipe)\b", low) and \
+            re.search(r"\b(watch ?list|list|all|everything)\b", low) and \
+            not resolve_token(raw)[0]:
+        return {"intent": "clear_watchlist", "token_query": None,
+                "source": "rule"}
+    if re.search(r"\b(stop (watching|tracking|monitoring|following)|"
+                 r"unwatch|unfollow|remove|delete|"
+                 r"take .+ off|drop .+ from)\b", low) or \
+            re.search(r"\bclear\s+(it|that|this)\b", low) or \
+            re.search(r"\bclear\b.*\bfrom\b", low) or \
+            (re.search(r"\bclear\b", low) and resolve_token(raw)[0]):
         return {"intent": "unwatch", "token_query": raw, "source": "rule"}
     if re.search(r"\b(add|put)\b.*\bwatch ?list\b", low) or \
-            re.search(r"\bkeep an eye on\b", low):
+            re.search(r"\b(keep an eye on|keep tabs on)\b", low):
         return {"intent": "watch_token", "token_query": raw, "source": "rule"}
     if re.search(r"\b(what am i watching|my watch ?list|watchlist|"
-                 r"what are you watching|list my watched|"
+                 r"what are you (watching|following)|list my watched|"
                  r"watched tokens)\b", low):
         return {"intent": "watchlist", "token_query": None, "source": "rule"}
-    if re.search(r"\b(exit|sell|sold|selling|cash out|get out of)\b", low) \
+    # "dump" as the caller's own exit, not holder-risk talk: an
+    # object that is theirs ("dump it/my/all") or a named token,
+    # never "dump risk", "a dump", or "who/they can dump".
+    dump_exit = re.search(r"\bdump\s+(it|that|this|my|all|everything|"
+                          r"them)\b", low) or (
+        # "dump <name>" even when the name does not resolve, so the
+        # act guard clarifies "will not guess" instead of a generic
+        # miss; holder-risk talk ("dump risk", "who can dump",
+        # "pump and dump") stays a check.
+        re.search(r"\bdump\s+(?!risk\b)[a-z0-9]+\b", low)
+        and not re.search(r"\b(a dump|and dump|"
+                          r"who|they|someone|anyone|holders?)\b", low))
+    if (re.search(r"\b(exit|sell|sold|selling|cash out|get out of)\b", low)
+            or dump_exit) \
             and not re.search(r"\bexit (the )?(call|hotline)\b", low):
         return {"intent": "exit_quote", "token_query": raw, "source": "rule"}
     if re.search(r"\b(track|monitor|alert me)\b", low) or \
+            (re.search(r"\bfollow\b", low)
+             and not re.search(r"\bfollow up\b", low)) or \
             (re.search(r"\bwatch\b", low)
              and not re.search(r"\bwatch out\b", low)):
         return {"intent": "watch_token", "token_query": raw, "source": "rule"}

@@ -736,3 +736,61 @@ class ActGuardTests(unittest.TestCase):
         out = self._say(s, "don't stop watching Weird Cat")
         self.assertIn("you are watching: Weird Cat", out)
         self.assertEqual([e["name"] for e in s.watchlist], ["Weird Cat"])
+
+
+class SynonymTests(unittest.TestCase):
+    """Dec 28 synonym pass: the 5 coverage families left from the
+    Dec 27 audit (dump / keep tabs / follow / clear / delete) went
+    8/25 -> 25/25 on a synonym+guard intent set, with the Dec 27
+    never-guess guard intact for named-unknown synonyms."""
+
+    def _say(self, s, text):
+        return spoken(s.handle_message(
+            {"type": "prompt", "voicePrompt": text, "last": True}))
+
+    def _primed(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self._say(s, "check Weird Cat")
+        return s
+
+    def test_synonym_intents_and_guards(self):
+        cases = {"dump it": "exit_quote",
+                 "dump Weird Cat": "exit_quote",
+                 "keep tabs on it": "watch_token",
+                 "follow Weird Cat": "watch_token",
+                 "clear my watchlist": "clear_watchlist",
+                 "delete Weird Cat from my watchlist": "unwatch",
+                 "unfollow Weird Cat": "unwatch",
+                 "is Weird Cat a dump risk": "check_token",
+                 "who can dump Weird Cat": "check_token",
+                 "don't dump Weird Cat": "unknown",
+                 "don't stop following Weird Cat": "watchlist",
+                 "follow up on Weird Cat": "check_token"}
+        for text, expected in cases.items():
+            self.assertEqual(llm_chain.parse_intent_rule(text)["intent"],
+                             expected, text)
+
+    def test_bare_synonyms_act_on_last_token(self):
+        s = self._primed()
+        self.assertIn("Exit quote for Weird Cat", self._say(s, "dump it"))
+        self.assertIn("Watching Weird Cat",
+                      self._say(s, "keep tabs on it"))
+        self.assertIn("Stopped watching Weird Cat",
+                      self._say(s, "delete it"))
+        self.assertIn("Watching Weird Cat", self._say(s, "follow it"))
+        out = self._say(s, "clear my watchlist")
+        self.assertIn("Cleared your watchlist", out)
+        self.assertEqual(s.watchlist, [])
+        self.assertIn("already empty", self._say(s, "clear my watchlist"))
+
+    def test_named_unknown_synonyms_clarify_never_guess(self):
+        for phrase in ("dump BananaCoin", "keep tabs on BananaCoin",
+                       "follow BananaCoin", "delete BananaCoin"):
+            s = self._primed()
+            self._say(s, "watch it")
+            out = self._say(s, phrase)
+            self.assertIn("will not guess", out, phrase)
+            self.assertEqual([e["name"] for e in s.watchlist],
+                             ["Weird Cat"], phrase)

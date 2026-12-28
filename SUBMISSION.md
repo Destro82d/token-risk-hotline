@@ -113,7 +113,7 @@ matching, and confirmation for medium confidence. Barge-in: interrupt
 handling so a caller can cut in mid-verdict with "exit quote".
 
 ## Accomplishments that we're proud of
-- 49 automated tests green, fixture mode, no keys or network needed.
+- 52 automated tests green, fixture mode, no keys or network needed.
 - Act-intent voice hardening measured: 37 judge-style phrasings went
   from 23 pass / 12 wrong-or-missed to 36 pass / 0 wrong; a second
   49-phrasing audit (2026-12-27) went 24 pass / 16 wrong to

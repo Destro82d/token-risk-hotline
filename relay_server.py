@@ -61,7 +61,9 @@ PROGRESS = "Still checking the liquidity and holders. One moment."
 HINTS = ("check, token, Solana, Funny Money, Weird Cat, Ant, "
          "pass, caution, fail, liquidity, holders, repeat, help, "
          "goodbye, yes, no, exit quote, sell, watch it, watchlist, "
-         "what am I watching, stop watching, keep an eye on it")
+         "what am I watching, stop watching, keep an eye on it, "
+         "dump it, keep tabs on it, follow it, clear my watchlist, "
+         "delete it")
 
 
 def split_sentences(text):
@@ -222,6 +224,7 @@ class RelaySession:
         "exit quote sell sold selling cash out get of watch watching "
         "watchlist list add put keep an eye on track tracking monitor "
         "monitoring alert me stop unwatch remove take off drop from "
+        "dump tabs follow following unfollow clear delete all "
         "my it that this them those please what if i how much would "
         "lose cost for to a the can you do does happen happens when "
         "need want like price tell give and or in is are be worth "
@@ -340,6 +343,20 @@ class RelaySession:
         self.last_script = script
         return text_tokens(script)
 
+    def _clear_watchlist(self):
+        count = len(self.watchlist)
+        self.watchlist = []
+        if count:
+            script = (f"Cleared your watchlist on this call. "
+                      f"{count} token{'s' if count != 1 else ''} removed.")
+        else:
+            script = ("Your watchlist on this call is already empty. "
+                      "Check a token, then say, watch it.")
+        self.last_script = script
+        log_event("clear_watchlist", self.caller_id,
+                  self.guard.config.hash_salt, removed=count)
+        return text_tokens(script)
+
     def _answer(self, text):
         self.last_meta = {}
         if not (text or "").strip():
@@ -367,6 +384,8 @@ class RelaySession:
             return self._watchlist()
         if kind == "unwatch":
             return self._unwatch(intent.get("token_query") or text)
+        if kind == "clear_watchlist":
+            return self._clear_watchlist()
         if kind == "check_token":
             self.pending_candidate = None
             return self._check_token(intent.get("token_query") or text)
@@ -677,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass7-act-guard",
+                {"status": "ok", "build": "pass8-synonyms",
                  "verdict_mode": mode,
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),

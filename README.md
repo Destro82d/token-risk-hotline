@@ -85,7 +85,7 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 49 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 52 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
@@ -215,6 +215,16 @@ clarifies and acts on nothing (unwatch removes nothing), negated
 act verbs clarify or follow the positive instruction, and exiting
 the call says goodbye. Remaining 5 wrong are coverage misses
 (dump / keep tabs / follow / clear / delete), not guesses.
+
+Pass 8 (2026-12-28, `pass8-synonyms`): those 5 synonym families now
+work — "dump it" quotes an exit, "keep tabs on it" / "follow it"
+watch, "delete it" / "unfollow" unwatch, "clear my watchlist"
+empties the list — measured 8/25 → 25/25 on a synonym-plus-guard
+intent set. Guards keep questions from becoming actions: "dump
+risk" and "who can dump X" stay checks, "follow up on X" rechecks,
+"don't dump X" clarifies, and a named-but-unknown synonym target
+("dump BananaCoin") clarifies "will not guess" and acts on nothing.
+52/52 tests.
 
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —
