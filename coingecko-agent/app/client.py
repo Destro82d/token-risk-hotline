@@ -15,6 +15,12 @@ import urllib.request
 from pathlib import Path
 
 BASE_URL = "https://pro-api.coingecko.com/api/v3"
+DEMO_BASE_URL = "https://api.coingecko.com/api/v3"
+# tier -> (base url, auth header, env var holding the key)
+TIERS = {
+    "pro": (BASE_URL, "x-cg-pro-api-key", "COINGECKO_API_KEY"),
+    "demo": (DEMO_BASE_URL, "x-cg-demo-api-key", "COINGECKO_DEMO_API_KEY"),
+}
 NETWORK = "solana"
 APP_DIR = Path(__file__).resolve().parent
 FIXTURES_DIR = APP_DIR / "fixtures"
@@ -77,9 +83,17 @@ def validate_solana_address(address, label="token address"):
 
 
 class LiveClient:
-    """Calls the real CoinGecko Pro API."""
+    """Calls the real CoinGecko API on one tier ("pro" or "demo").
 
-    def __init__(self, api_key=None, timeout=None):
+    Pro (Analyst) and Demo keys use different hosts and auth headers;
+    sending one tier's key to the other tier's host is rejected, so
+    tier, host, header and env var are bound together here."""
+
+    def __init__(self, api_key=None, timeout=None, tier="pro"):
+        if tier not in TIERS:
+            raise CoinGeckoError(0, f"unknown CoinGecko tier {tier!r}")
+        self.tier = tier
+        self.base_url, self._header, self._env_var = TIERS[tier]
         # Voice budget: a hung endpoint must fail into "not reported"
         # facts within seconds, never leave a caller in silence.
         try:
@@ -87,18 +101,19 @@ class LiveClient:
                 "COINGECKO_TIMEOUT_SECONDS") or 8)
         except ValueError:
             self.timeout = 8.0
-        self.api_key = api_key or os.environ.get("COINGECKO_API_KEY", "")
+        self.api_key = api_key or os.environ.get(self._env_var, "")
         if not self.api_key:
             raise CoinGeckoError(
-                0, "live mode needs a CoinGecko API key — set COINGECKO_API_KEY "
-                   "in the environment, or run with --fixtures for offline demo data.")
+                0, f"live {tier} mode needs a CoinGecko API key — set "
+                   f"{self._env_var} in the environment, or run with "
+                   "--fixtures for offline demo data.")
 
     def get(self, path, params=None):
-        url = f"{BASE_URL}/{path.lstrip('/')}"
+        url = f"{self.base_url}/{path.lstrip('/')}"
         if params:
             url += "?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url)
-        req.add_header("x-cg-pro-api-key", self.api_key)
+        req.add_header(self._header, self.api_key)
         req.add_header("Accept", "application/json")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
@@ -106,11 +121,9 @@ class LiveClient:
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")
             if e.code in (401, 403):
-                body += (" — the API key was rejected. Live mode calls the "
-                         "CoinGecko Pro API (onchain endpoints need a paid "
-                         "Pro/Analyst key; free demo keys use a different "
-                         "host and will not work here). For the no-key demo, "
-                         "run with --fixtures instead.")
+                body += (f" — the {self.tier} API key was rejected or has "
+                         "expired. Check the key's plan/expiry, or run "
+                         "with --fixtures for labelled demo data.")
             elif e.code == 429:
                 body += " — rate limit hit; wait a minute and try again."
             raise CoinGeckoError(e.code, body)

@@ -10,10 +10,16 @@ never re-implemented here:
 Modes
 -----
 - fixture (default, no key, no network): captured demo data for the
-  alias-map tokens below.
-- live: only when ``COINGECKO_API_KEY`` is set in the environment (or
-  ``mode="live"`` is passed explicitly). Live mode calls the CoinGecko
-  Pro API and the public Solana RPC via the existing agent.
+  alias-map tokens below, always labelled as captured demo data.
+- live: when ``COINGECKO_API_KEY`` (Pro/Analyst) and/or
+  ``COINGECKO_DEMO_API_KEY`` (free Demo) is set, or ``mode="live"``
+  is passed explicitly. Tiers are tried in order Pro, then Demo;
+  a tier whose key is expired/rejected (or whose endpoints all fail)
+  falls through to the next, and finally — for the demo tokens only —
+  to clearly labelled captured fixture data. A degraded live result
+  (token unidentified, no price/liquidity) is never presented as a
+  live verdict. Non-demo tokens with no live data return an honest
+  could-not-check clarification instead of a fabricated score.
 
 Unknown or ambiguous input returns a spoken clarification prompt.
 This module never guesses which token a caller meant.
@@ -373,14 +379,86 @@ def cache_stats():
         return {"entries": len(_cache)}
 
 
+def configured_data_mode():
+    """Health label for the configured data chain. Names tiers only,
+    never key values."""
+    tiers = []
+    if os.environ.get("COINGECKO_API_KEY"):
+        tiers.append("live-pro")
+    if os.environ.get("COINGECKO_DEMO_API_KEY"):
+        tiers.append("live-demo")
+    if not tiers:
+        return "fixture"
+    return "+".join(tiers + ["fixture-fallback"])
+
+
+def _live_tiers():
+    tiers = []
+    if os.environ.get("COINGECKO_API_KEY"):
+        tiers.append("pro")
+    if os.environ.get("COINGECKO_DEMO_API_KEY"):
+        tiers.append("demo")
+    return tiers
+
+
+def _is_degraded(sidecar):
+    """True when a live run got no usable CoinGecko data: token
+    unidentified and no price/liquidity, with endpoint errors. An
+    expired key looks exactly like this (chain RPC still answers, so
+    the rubric would otherwise emit a fake low score for "unknown").
+    A named token with partial data is NOT degraded."""
+    if not (sidecar.get("errors") or []):
+        return False
+    if (sidecar.get("name") or "unknown") != "unknown":
+        return False
+    raw = {f["key"]: f.get("raw") for f in sidecar.get("facts") or []}
+    return raw.get("price_usd") is None and raw.get("liquidity_usd") is None
+
+
+def _run_chain(address, mode, runner=None):
+    """Run the data chain for one address.
+
+    Returns (sidecar, data_mode, fallback_reason). runner(address,
+    fixtures, tier) -> sidecar is injectable for tests; the default
+    calls the vendored agent. Raises the last live error when no
+    tier and no fixture can answer."""
+    if runner is None:
+        agent = _load_agent()
+        def runner(addr, fixtures, tier):
+            return agent["memo"].run(addr, fixtures=fixtures,
+                                     tier=tier)[1]
+    if mode == "fixture":
+        return runner(address, True, "pro"), "fixture", None
+    tiers = _live_tiers() or ["pro"]
+    failures = []
+    last_exc = None
+    for tier in tiers:
+        try:
+            sidecar = runner(address, False, tier)
+        except Exception as exc:  # key missing/rejected, network, ...
+            last_exc = exc
+            failures.append(f"live-{tier} unavailable")
+            continue
+        if _is_degraded(sidecar):
+            failures.append(f"live-{tier} returned no usable data")
+            continue
+        return sidecar, f"live-{tier}", ("; ".join(failures) or None)
+    if address in set(ALIASES.values()):
+        sidecar = runner(address, True, "pro")
+        return sidecar, "fixture-fallback", "; ".join(failures)
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("; ".join(failures) or "live data unavailable")
+
+
 def get_verdict(query, mode=None):
     """Return a structured verdict dict for a token name or address.
 
-    mode: "fixture", "live", or None (live iff COINGECKO_API_KEY set).
+    mode: "fixture", "live", or None (live iff a CoinGecko key is set).
     Successful verdicts are cached per (mode, address); clarification
     results never are. Result carries cached + latency_ms."""
     if mode is None:
-        mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
+        mode = "live" if _live_tiers() else "fixture"
     address, _how = resolve_token(query)
     if address is None:
         result = _get_verdict_uncached(query, mode)
@@ -432,8 +510,9 @@ def _get_verdict_uncached(query, mode):
         }
     agent = _load_agent()
     try:
-        _memo, sidecar = agent["memo"].run(address, fixtures=(mode == "fixture"))
-    except (agent["GateInputError"], agent["CoinGeckoError"]) as exc:
+        sidecar, data_mode, fallback_reason = _run_chain(address, mode)
+    except (agent["GateInputError"], agent["CoinGeckoError"],
+            RuntimeError) as exc:
         # e.g. valid address with no fixture in demo mode, or live API error.
         spoken = (
             "I could not check that token just now, and I will not guess. "
@@ -445,7 +524,7 @@ def _get_verdict_uncached(query, mode):
             "reason": "lookup_failed", "detail": str(exc)[:300],
             "token_address": address, "name": None, "symbol": None,
             "top_reasons": [], "numbers": {}, "spoken_script": spoken,
-            "mode": mode,
+            "mode": mode, "data_mode": "unavailable", "fallback": False,
         }
     numbers = _numbers_from_facts(sidecar.get("facts") or [])
     reasons = []
@@ -455,6 +534,14 @@ def _get_verdict_uncached(query, mode):
         if clean and clean not in reasons:
             reasons.append(clean)
     name = sidecar.get("name") or sidecar.get("symbol") or "That token"
+    script = build_spoken_script(
+        name, sidecar["verdict"], sidecar["score"],
+        numbers["liquidity_usd"], sidecar)
+    if data_mode == "fixture-fallback":
+        script = ("Live data is unavailable right now, so this uses "
+                  "captured demo data, not live numbers. " + script)
+    elif data_mode == "fixture":
+        script = "Using captured demo data, not live numbers. " + script
     return {
         "verdict": sidecar["verdict"],
         "score": sidecar["score"],
@@ -468,10 +555,11 @@ def _get_verdict_uncached(query, mode):
         "components": sidecar.get("components"),
         "hard_fails": sidecar.get("hard_fails"),
         "as_of": sidecar.get("as_of"),
-        "mode": mode,
-        "spoken_script": build_spoken_script(
-            name, sidecar["verdict"], sidecar["score"],
-            numbers["liquidity_usd"], sidecar),
+        "mode": data_mode,
+        "data_mode": data_mode,
+        "fallback": data_mode == "fixture-fallback",
+        "fallback_reason": fallback_reason,
+        "spoken_script": script,
     }
 
 
@@ -479,7 +567,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Token-risk verdict (fixture by default)")
     parser.add_argument("query", help="token name/symbol or Solana address")
     parser.add_argument("--live", action="store_true",
-                        help="live mode (needs COINGECKO_API_KEY)")
+                        help="live mode (Pro key, then Demo key, then labelled fixture)")
     parser.add_argument("--fixture", action="store_true", help="force fixture mode")
     args = parser.parse_args(argv)
     mode = "live" if args.live else "fixture" if args.fixture else None

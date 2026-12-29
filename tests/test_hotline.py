@@ -10,7 +10,8 @@ import sys
 import unittest
 from pathlib import Path
 
-for _key in ("COINGECKO_API_KEY", "NVIDIA_API_KEY", "GROQ_API_KEY",
+for _key in ("COINGECKO_API_KEY", "COINGECKO_DEMO_API_KEY",
+             "NVIDIA_API_KEY", "GROQ_API_KEY",
              "GEMINI_API_KEY", "TWILIO_AUTH_TOKEN"):
     os.environ.pop(_key, None)
 
@@ -65,8 +66,9 @@ class SpokenScriptTests(unittest.TestCase):
         for name in ("Solana", "Funny Money", "Weird Cat", "Ant"):
             r = verdict.get_verdict(name, mode="fixture")
             script = r["spoken_script"]
-            self.assertTrue(script.startswith(r["verdict"].title() + "."),
-                            script)
+            self.assertTrue(script.startswith(
+                "Using captured demo data, not live numbers. "
+                + r["verdict"].title() + "."), script)
             self.assertIn("not financial advice", script)
             self.assertLessEqual(len(script), 421)
             self.assertNotRegex(script, r"[#*_`>\[\]$%/]")
@@ -794,3 +796,95 @@ class SynonymTests(unittest.TestCase):
             self.assertIn("will not guess", out, phrase)
             self.assertEqual([e["name"] for e in s.watchlist],
                              ["Weird Cat"], phrase)
+
+
+class CoinGeckoFallbackTests(unittest.TestCase):
+    """Dec 29: Analyst key expires Dec 31. Chain must be Pro ->
+    Demo -> labelled fixture, never a fake live verdict."""
+
+    WEIRDCAT = verdict.ALIASES["weird cat"]
+    OTHER = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"  # USDC mint
+
+    def _sidecar(self, name="Weird Cat", errors=(), price=0.001, liq=5000):
+        return {"name": name, "errors": list(errors), "facts": [
+            {"key": "price_usd", "raw": price},
+            {"key": "liquidity_usd", "raw": liq}]}
+
+    def _degraded(self):
+        # Exactly the simulated expired-key shape (Dec 29): unknown,
+        # no price/liquidity, endpoint errors.
+        return self._sidecar(name="unknown", price=None, liq=None,
+                             errors=["info: CoinGecko API error 401"])
+
+    def setUp(self):
+        self._saved = {k: os.environ.get(k) for k in
+                       ("COINGECKO_API_KEY", "COINGECKO_DEMO_API_KEY")}
+        os.environ["COINGECKO_API_KEY"] = "pro-test"
+        os.environ["COINGECKO_DEMO_API_KEY"] = "demo-test"
+
+    def tearDown(self):
+        for k, v in self._saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def test_expired_pro_falls_to_live_demo(self):
+        calls = []
+        def runner(addr, fixtures, tier):
+            calls.append((fixtures, tier))
+            return self._degraded() if tier == "pro" else self._sidecar()
+        sidecar, mode, reason = verdict._run_chain(
+            self.WEIRDCAT, "live", runner=runner)
+        self.assertEqual(mode, "live-demo")
+        self.assertIn("live-pro", reason)
+        self.assertEqual(calls, [(False, "pro"), (False, "demo")])
+
+    def test_both_tiers_dead_falls_to_labelled_fixture(self):
+        def runner(addr, fixtures, tier):
+            if fixtures:
+                return self._sidecar()
+            raise RuntimeError("key rejected")
+        sidecar, mode, reason = verdict._run_chain(
+            self.WEIRDCAT, "live", runner=runner)
+        self.assertEqual(mode, "fixture-fallback")
+        self.assertIn("live-pro", reason)
+        self.assertIn("live-demo", reason)
+
+    def test_non_demo_token_no_fixture_honest_refusal(self):
+        def runner(addr, fixtures, tier):
+            return self._degraded()
+        with self.assertRaises(RuntimeError):
+            verdict._run_chain(self.OTHER, "live", runner=runner)
+
+    def test_named_partial_live_not_degraded(self):
+        sidecar = self._sidecar(errors=["holders: 429"], liq=None)
+        self.assertFalse(verdict._is_degraded(sidecar))
+        self.assertTrue(verdict._is_degraded(self._degraded()))
+
+    def test_configured_mode_names_tiers_not_keys(self):
+        label = verdict.configured_data_mode()
+        self.assertEqual(label, "live-pro+live-demo+fixture-fallback")
+        self.assertNotIn("test", label)
+        os.environ.pop("COINGECKO_DEMO_API_KEY")
+        self.assertEqual(verdict.configured_data_mode(),
+                         "live-pro+fixture-fallback")
+
+    def test_demo_tier_host_and_header_bound(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent
+                               / "coingecko-agent"))
+        from app.client import LiveClient
+        demo = LiveClient(api_key="x", tier="demo")
+        self.assertEqual(demo.base_url, "https://api.coingecko.com/api/v3")
+        self.assertEqual(demo._header, "x-cg-demo-api-key")
+        pro = LiveClient(api_key="x", tier="pro")
+        self.assertEqual(pro.base_url,
+                         "https://pro-api.coingecko.com/api/v3")
+        self.assertEqual(pro._header, "x-cg-pro-api-key")
+
+    def test_fixture_verdict_labelled_not_live(self):
+        r = verdict.get_verdict("Weird Cat", mode="fixture")
+        self.assertEqual(r["data_mode"], "fixture")
+        self.assertFalse(r["fallback"])
+        self.assertIn("captured demo data, not live numbers",
+                      r["spoken_script"])

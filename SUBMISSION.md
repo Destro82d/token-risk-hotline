@@ -113,7 +113,7 @@ matching, and confirmation for medium confidence. Barge-in: interrupt
 handling so a caller can cut in mid-verdict with "exit quote".
 
 ## Accomplishments that we're proud of
-- 52 automated tests green, fixture mode, no keys or network needed.
+- 59 automated tests green, fixture mode, no keys or network needed.
 - Act-intent voice hardening measured: 37 judge-style phrasings went
   from 23 pass / 12 wrong-or-missed to 36 pass / 0 wrong; a second
   49-phrasing audit (2026-12-27) went 24 pass / 16 wrong to
@@ -215,7 +215,8 @@ the live form at entry time.
 - [ ] Twilio balance checked: promo credit expires at the deadline;
       judging runs 4–16 Feb — confirm what funds judging-week calls,
       chat door is the $0 fallback.
-- [ ] Live-data key valid through judging, or fixture demo tokens
-      labelled as demo data (never presented as live).
-- [ ] `/health` shows current build, `verdict_mode: live`,
+- [x] Data-key expiry cannot dead-loop judging: Pro -> free Demo ->
+      labelled fixture chain shipped pass9 (simulated expired key
+      proven); fixture numbers never presented as live.
+- [ ] `/health` shows current build, `verdict_mode` naming the chain,
       `browser_call: true` on submission day.

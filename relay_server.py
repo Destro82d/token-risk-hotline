@@ -37,7 +37,8 @@ from xml.sax.saxutils import escape as xml_escape
 
 from fraud import FraudGuard, RateLimiter, log_event
 from llm_chain import LLMChain
-from verdict import cache_stats, display_name_for, get_verdict, warm_cache
+from verdict import (cache_stats, configured_data_mode,
+                     display_name_for, get_verdict, warm_cache)
 
 GREETING = ("Welcome to the Token Risk Hotline. Say, check Weird Cat, "
             "or name any Solana token, and I will give you a pass, "
@@ -694,10 +695,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.path = urlparse(self.path).path
         if self.path == "/health":
-            mode = "live" if os.environ.get("COINGECKO_API_KEY") else "fixture"
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass8-synonyms",
-                 "verdict_mode": mode,
+                {"status": "ok", "build": "pass9-coingecko-fallback",
+                 "verdict_mode": configured_data_mode(),
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
                  "verdict_cache": cache_stats(),

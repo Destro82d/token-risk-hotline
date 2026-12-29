@@ -85,19 +85,26 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 52 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 59 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
-activates only when `COINGECKO_API_KEY` is set (CoinGecko Pro API +
-Solana RPC via the existing agent; note that key's plan/expiry is
-managed outside this repo).
+activates when a CoinGecko key is set, and tiers chain in order:
+`COINGECKO_API_KEY` (Pro/Analyst host) -> `COINGECKO_DEMO_API_KEY`
+(free Demo host, `x-cg-demo-api-key`) -> clearly labelled captured
+fixture data for the demo tokens. An expired/rejected key therefore
+never dead-loops or fakes a live verdict: demo tokens answer from
+labelled captured data ("not live numbers" is spoken), and any other
+token gets an honest could-not-check. `/health` `verdict_mode` names
+the configured chain (e.g. `live-pro+live-demo+fixture-fallback`)
+without exposing keys.
 
 ## Environment variables
 
 | Var | Purpose | Default |
 |---|---|---|
-| `COINGECKO_API_KEY` | enables live verdict mode | unset = fixture |
+| `COINGECKO_API_KEY` | live Pro/Analyst tier (tried first) | unset = skip tier |
+| `COINGECKO_DEMO_API_KEY` | live free Demo tier (tried second) | unset = skip tier; no keys = labelled fixture |
 | `COINGECKO_AGENT_DIR` | path to CoinGecko agent checkout (override only) | `./coingecko-agent` (vendored in this repo) |
 | `NVIDIA_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` | LLM chain (all optional) | unset = rule parser only |
 | `NVIDIA_MODEL` / `GROQ_MODEL` / `GEMINI_MODEL` (+ `*_BASE_URL`) | model/endpoint overrides | see `llm_chain.py` |
@@ -152,10 +159,9 @@ Never commit real keys; `.gitignore` covers `.env*`.
       microphone, say "check Weird Cat" — expect the FAIL verdict.
 6. Set fraud caps for launch day (`HOTLINE_DAILY_CALL_CAP` sized to
    the credit you are willing to burn; keep $3 reserve, see below).
-7. Decide fixture vs live verdicts for judging: live needs
-   `COINGECKO_API_KEY` valid on judging day; fixture demo tokens are
-   the zero-risk fallback and are labelled demo data in the greeting
-   flow. Never present fixture numbers as live.
+7. Verdict data for judging chains Pro key -> Demo key -> labelled
+   fixture demo tokens automatically; no judging-day key decision
+   can dead-loop the demo. Never present fixture numbers as live.
 
 ## Act layer (2026-12-23 pass 3): exit quote + watch
 
@@ -224,7 +230,16 @@ intent set. Guards keep questions from becoming actions: "dump
 risk" and "who can dump X" stay checks, "follow up on X" rechecks,
 "don't dump X" clarifies, and a named-but-unknown synonym target
 ("dump BananaCoin") clarifies "will not guess" and acts on nothing.
-52/52 tests.
+59/59 tests.
+
+Pass 9 (2026-12-29, `pass9-coingecko-fallback`): data-key expiry
+prevention. Simulated expired Analyst key previously produced a
+fake live "Fail. unknown scores 20" (endpoint errors swallowed,
+chain RPC still answering). Now Pro -> free Demo -> labelled
+fixture chain: simulated expired Pro (and expired Pro + bad Demo)
+answers Weird Cat Fail 21 from captured demo data, spoken as not
+live; a non-demo token with dead keys gets an honest could-not-
+check. 59/59 tests.
 
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —
@@ -293,9 +308,10 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 - LLM providers unconfigured in production (`llm_providers: []` on
   `/health`) by design: the rule parser + deterministic engine carry
   the hotline with zero LLM keys.
-- CoinGecko Analyst key expires 2026-12-31; before judging, either a
-  renewed key in host env or fixture demo tokens (labelled demo data)
-  carry the demo — never present fixture numbers as live.
+- CoinGecko Analyst key expires 2026-12-31; the fallback chain above
+  (pass9, simulated-expired-key proven) carries judging even if no
+  key renews: free Demo key if configured, else labelled fixture
+  demo tokens — never presented as live.
 - Promo credit expires 25 Jan 2027 5 pm Pacific (rules, verified
   2026-12-25), before judging 4–16 Feb: confirm in the Twilio
   console whether applied credit survives that date; if not, phone

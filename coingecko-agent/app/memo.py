@@ -218,7 +218,7 @@ def render(facts, ctx, result, wallet_facts=None, mode="live"):
     return "\n".join(lines) + "\n"
 
 
-def run(address, wallet=None, fixtures=False):
+def run(address, wallet=None, fixtures=False, tier="pro"):
     address = validate_solana_address(address)
     if wallet:
         wallet = validate_solana_address(wallet, label="wallet address")
@@ -238,9 +238,9 @@ def run(address, wallet=None, fixtures=False):
         except ChainError:
             chain_client = None
     else:
-        client = LiveClient()
+        client = LiveClient(tier=tier)
         as_of = datetime.now(timezone.utc)
-        mode = "live"
+        mode = f"live-{tier}"
         chain_client = LiveChainClient()
     facts, ctx = fetch_token(client, address, as_of=as_of, chain_client=chain_client)
     result = score(facts)
