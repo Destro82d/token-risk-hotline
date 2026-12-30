@@ -7,15 +7,21 @@ numbers behind it. Built for the Twilio Voice AI Hackathon
 internal submit target 26 Jan 01:00 IST). Devpost entry draft:
 `SUBMISSION.md` (rules re-verified live 2026-12-25).
 
-**Status: LIVE.** https://token-risk-hotline-production.up.railway.app/
-— live verdict mode (CoinGecko key in host env), browser voice call
-enabled (`/health` reports `browser_call: true`), and a US Twilio
-number wired to `POST /twiml` with signature validation active. The
-number itself is shared in the hackathon submission, not this public
-repo, so promo credit cannot be drained by scrapers; daily call cap
-(50 in production) and the fraud guards below bound worst-case burn,
-with a $3 reserve kept for judging. Text chat, browser call, and
-phone call all reach the same agent.
+**Status: LIVE, build `pass10-pack-truth`.**
+https://token-risk-hotline-production.up.railway.app/ — `/health`
+reports `browser_call: true` and (verified 2026-12-30)
+`verdict_mode: live-pro+fixture-fallback`: the CoinGecko Pro/Analyst
+key is configured, the free Demo tier is not yet configured in the
+host env, and labelled captured-fixture data is the final fallback
+for demo tokens only (see pass 9 below). A US Twilio number is wired
+to `POST /twiml` with signature validation active. The number itself
+is shared in the hackathon submission, not this public repo, so promo
+credit cannot be drained by scrapers; daily call cap (50 in
+production) and the fraud guards below bound worst-case burn, with a
+$3 promo reserve kept — noting promo credit itself expires 25 Jan
+2027 5 pm Pacific, before February judging, so the text chat door is
+the $0 judging fallback. Text chat, browser call, and phone call all
+reach the same agent.
 
 ## Architecture
 
@@ -120,7 +126,7 @@ without exposing keys.
 | `HOTLINE_MAX_TURNS` / `HOTLINE_MAX_CALL_SECONDS` / `HOTLINE_IDLE_TIMEOUT_SECONDS` | per-call caps | 12 / 300 / 45 |
 | `HOTLINE_MAX_INPUT_CHARS` | caller input cap | 500 |
 | `HOTLINE_CALLS_PER_NUMBER_PER_HOUR` / `HOTLINE_CALLS_PER_IP_PER_HOUR` | rate limits | 6 / 30 |
-| `HOTLINE_DAILY_CALL_CAP` | hard daily cap protecting promo credit | 200 |
+| `HOTLINE_DAILY_CALL_CAP` | hard daily cap protecting promo credit | 200 (production env: 50) |
 | `HOTLINE_BLOCKED_PREFIXES` | comma-separated blocked (premium) prefixes, or `none` | `+1900,+1976,+449,+882,+979` |
 | `HOTLINE_LOG_HASH_SALT` | salt for hashed caller ids in logs | `hotline` |
 | `HOTLINE_VERDICT_CACHE_SECONDS` | verdict cache TTL (judges re-ask demo tokens) | 300 live / 3600 fixture |
@@ -129,39 +135,23 @@ without exposing keys.
 
 Never commit real keys; `.gitignore` covers `.env*`.
 
-## When the promo code arrives (wiring checklist)
+## Wiring state (done) and judging funding
 
-1. Redeem promo, upgrade the Twilio account (this is the step that
-   unlocks buying a number and Conversation Relay). Confirm the
-   credit balance before anything else.
-2. Deploy this server somewhere with a public HTTPS/WSS endpoint
-   (any $0 host that allows WebSockets); set `HOTLINE_WSS_URL`,
-   `HOTLINE_PUBLIC_URL`, `TWILIO_AUTH_TOKEN`.
-3. Buy **one** voice number; set its voice webhook to
-   `POST https://<host>/twiml`. Verify ConversationRelay TwiML
-   attributes and Relay message shapes against current Twilio docs —
-   the skeleton is protocol-shaped but **untested live**.
-4. Make a real test call: greeting → "check Weird Cat" → FAIL verdict
-   → DTMF 1 repeat → goodbye. Watch JSON logs (hashed caller only).
-5. Browser door (code done; console steps remain):
-   a. Twilio Console → Account → API keys → **Create API key**,
-      type **Standard**, friendly name e.g. `hotline-browser`.
-      Copy the SID + secret once (secret is shown only at creation);
-      paste them into host env as `TWILIO_API_KEY_SID` /
-      `TWILIO_API_KEY_SECRET`. Never commit or chat them.
-   b. Twilio Console → Voice → TwiML Apps → **Create TwiML App**,
-      friendly name e.g. `token-risk-hotline`; Voice Request URL =
-      `https://<host>/twiml`, HTTP **POST**. Copy its SID into host
-      env as `TWILIO_TWIML_APP_SID`; set `TWILIO_ACCOUNT_SID` too.
-   c. Redeploy/restart; `GET /health` should show
-      `"browser_call": true` and `GET /token` should return a JWT.
-   d. Open `https://<host>/`, tap **Call the hotline**, allow the
-      microphone, say "check Weird Cat" — expect the FAIL verdict.
-6. Set fraud caps for launch day (`HOTLINE_DAILY_CALL_CAP` sized to
-   the credit you are willing to burn; keep $3 reserve, see below).
-7. Verdict data for judging chains Pro key -> Demo key -> labelled
-   fixture demo tokens automatically; no judging-day key decision
-   can dead-loop the demo. Never present fixture numbers as live.
+Wiring is complete, not a checklist: promo redeemed and account
+upgraded, one voice number bought and pointed at `POST /twiml`,
+Conversation Relay live, browser door live (Standard API key +
+TwiML App configured in host env, `/health` `browser_call: true`),
+signature validation active, daily call cap 50 in production. The
+number lives only in the Devpost submission, never in this repo.
+Two funding facts govern judging (4-16 Feb 2027): promo credit
+expires 25 Jan 2027 5 pm Pacific, before judging, so confirm in the
+Twilio console whether applied credit survives that date — if not,
+the phone/browser-voice doors need an explicit funding decision and
+the text chat door is the $0 fallback either way. Verdict data
+chains Pro key -> free Demo key -> labelled fixture demo tokens
+automatically (pass 9), so no judging-day key decision can dead-loop
+the demo; fixture numbers are never presented as live. No card or
+spend without the owner's explicit yes.
 
 ## Act layer (2026-12-23 pass 3): exit quote + watch
 
@@ -241,6 +231,18 @@ answers Weird Cat Fail 21 from captured demo data, spoken as not
 live; a non-demo token with dead keys gets an honest could-not-
 check. 59/59 tests.
 
+Pass 10 (2026-12-30, `pass10-pack-truth`): submission-pack truth
+sync, docs only, no behaviour change. README / SUBMISSION /
+DEMO_SCRIPT audited line-by-line against the live pass 9 build and
+`/health`; stale claims fixed (obsolete pre-promo wiring checklist,
+`verdict_mode: live` in the demo pre-flight, $3-reserve-for-judging
+wording that contradicted the promo-expiry warning, signature
+"stub", unlabelled live exit-quote figure in the Devpost draft,
+stale field character counts, missing pass 8/9 accomplishments).
+DEMO_SCRIPT gained a fallback-labelling beat: what the caller hears
+when data is captured demo data, never presented as live. 59/59
+tests unchanged.
+
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —
 10/11 fields paste-ready (architecture diagram optional), elevator
@@ -259,8 +261,11 @@ stated in the draft.
 
 Planning figure: **$0.0785/min all-in** (voice + Conversation Relay
 STT/TTS, to re-verify against the account's actual pricing at wiring
-time). A 2-minute call ≈ $0.16. Reserve **$3** untouched (≈38 minutes
-of talk time) for judging-day calls and the demo video; size
+time). A 2-minute call ≈ $0.16. Keep a **$3** promo reserve untouched (≈38 minutes
+of talk time) for the demo video and any pre-deadline calls — promo
+credit expires 25 Jan 2027 5 pm Pacific, before February judging, so
+it may not fund judging-week calls at all (chat door is the $0
+fallback); size
 `HOTLINE_DAILY_CALL_CAP` so worst-case abuse cannot eat the reserve:
 e.g. cap 50 calls/day × 5 min max × $0.0785 ≈ $19.63 worst case —
 tighten turns/duration first if credit is smaller. Text chat and
@@ -271,7 +276,8 @@ must never depend on it.
 
 Per-number (6/hr) and per-IP (30/hr) rate limits, daily hard cap,
 12-turn / 5-minute / 45s-idle call caps, 500-char input cap, blocked
-premium-rate prefixes, signature validation stub for `/twiml`,
+premium-rate prefixes, `X-Twilio-Signature` validation on `/twiml`
+(active in production),
 hashed-caller JSON logging with secret/PII fields stripped, frame-size
 cap on the WebSocket. Before public launch also: put the server behind
 HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
@@ -282,7 +288,8 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 - [x] Repo public with MIT `LICENSE`
 - [x] README with architecture + how to run (this file)
 - [ ] Demo video **< 3 minutes**, live phone/browser call in the
-      **first 15 seconds**, verdict + exit quote audible, numbers shown
+      **first 15 seconds**, verdict + exit quote audible, numbers
+      shown, fallback-labelling beat included (`DEMO_SCRIPT.md`)
 - [x] Working phone number (in submission, not repo) **and** browser
       door (chat + Voice SDK call live)
 - [x] Devpost entry drafted field-by-field (`SUBMISSION.md`,
@@ -300,8 +307,8 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 
 - **Barge-in fix live, real-voice confirmation pending:** pass 2 fixed
   the interrupt handling (invalid interruptible value, blocked loop,
-  stale-speech cancel; tests green, build `pass4-voice-act` includes
-  it). One short real browser/phone call still needs to confirm it
+  stale-speech cancel; tests green, and every build since pass 4,
+  including current `pass10-pack-truth`, carries it). One short real browser/phone call still needs to confirm it
   end to end; synthetic-voice loop (`voice-tests/`) proves
   TTS→ASR→agent, and token names are the weak link — the agent
   clarifies, never guesses.

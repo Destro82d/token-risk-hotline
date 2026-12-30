@@ -696,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
         self.path = urlparse(self.path).path
         if self.path == "/health":
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass9-coingecko-fallback",
+                {"status": "ok", "build": "pass10-pack-truth",
                  "verdict_mode": configured_data_mode(),
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),

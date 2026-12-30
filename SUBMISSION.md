@@ -1,7 +1,10 @@
 # Devpost submission draft — Token Risk Hotline
 
 Draft prepared 2026-12-25 against the official rules at
-https://twilio.devpost.com/rules (read live that day). Paste each
+https://twilio.devpost.com/rules (read live that day); truth-synced
+2026-12-30 against the live build (`pass10-pack-truth`, `/health`
+`verdict_mode: live-pro+fixture-fallback` that day — free Demo tier
+not yet configured in the host env, labelled fixture fallback armed). Paste each
 fenced block into the matching Devpost field. Two values are
 deliberately NOT in this public repo and must be filled in by hand at
 submission time: the phone number and the YouTube video URL.
@@ -73,7 +76,8 @@ Weird Cat", and the agent answers with a deterministic PASS / CAUTION
 / FAIL verdict, a 0-100 score, and the numbers behind it: liquidity,
 holder concentration, contract risks. Then it acts:
 - "Exit quote" prices getting out: selling about $500 of a thin
-  memecoin can move the price ~27% against you, versus under 0.1% for
+  memecoin moves the price roughly 30% against you on captured demo
+  data (27.3% measured live on 23 Dec), versus under 0.1% for
   Wrapped SOL. An estimate, not a trade.
 - "Watch it" adds the token to a per-call watchlist; re-checking a
   watched token whose verdict flipped leads with an alert:
@@ -91,7 +95,12 @@ Python 3.12 standard library only — hand-rolled WebSocket framing,
 HS256 JWT minting for browser-call tokens, HMAC signature validation
 on the TwiML webhook.
 The verdict engine is deterministic: live CoinGecko + Solana RPC data
-scored by an auditable rubric. An LLM chain (NVIDIA NIM / Groq /
+scored by an auditable rubric. Data tiers chain automatically — Pro
+key, then a free Demo key, then clearly labelled captured fixture
+data for the demo tokens — so a lapsed data key can never dead-loop
+judging or pass stale numbers off as live: the agent says out loud
+that the data is captured demo data, not live numbers, and a token
+with no fixture gets an honest "could not check" instead of a guess. An LLM chain (NVIDIA NIM / Groq /
 Gemini failover) may extract intent or rephrase, but any rephrase
 that changes the verdict word or a single number is discarded — and
 the hotline runs fully with zero LLM keys, which is how production
@@ -118,7 +127,13 @@ handling so a caller can cut in mid-verdict with "exit quote".
   from 23 pass / 12 wrong-or-missed to 36 pass / 0 wrong; a second
   49-phrasing audit (2026-12-27) went 24 pass / 16 wrong to
   35 pass / 5 wrong, fixing act requests that named an unknown
-  token silently acting on the last checked token instead.
+  token silently acting on the last checked token instead; the
+  remaining 5 synonym families (dump / keep tabs / follow / delete /
+  clear) were then closed 8/25 to 25/25 (2026-12-28).
+- Data-key expiry cannot fake a verdict: with a simulated expired
+  Pro key (and expired Pro + invalid Demo key) the demo tokens
+  answer from labelled captured data, spoken as not live, and a
+  non-demo token gets an honest could-not-check (2026-12-29).
 - The agent cannot hallucinate a number: verdicts are computed, and
   LLM rephrases are verified digit-by-digit or thrown away.
 - Three doors, one agent: phone, browser voice, text chat.
@@ -131,11 +146,11 @@ fast.
 
 ## What's next
 Outbound watch alerts (SMS/WhatsApp) when a watched verdict flips,
-more chains, and a renewed live-data key so judging-week calls stay
-on live numbers. Honest limits today: watchlists live only for the
+and more chains. Honest limits today: watchlists live only for the
 call, exit quotes are liquidity estimates not executable prices, and
-demo tokens fall back to clearly labelled fixture data if the data
-key lapses.
+if the live data keys lapse, demo tokens fall back to clearly
+labelled captured fixture data (spoken as not live) while any other
+token gets an honest could-not-check — never a fabricated score.
 ```
 
 ## Field 5 — Built with (tags)
@@ -181,8 +196,12 @@ verdict with numbers), "Exit quote" (what selling ~$500 would cost
 in price impact), "Exit quote for Solana" (under 0.1% contrast),
 "Watch Weird Cat", "What am I watching?", then "Goodbye". If the
 agent asks "Did you mean...?", say "yes" — it clarifies rather than
-guessing. Health check: /health on the same host reports the live
-build and verdict mode. No login anywhere. Daily call cap and rate
+guessing. If the agent opens with "Live data is unavailable right
+now, so this uses captured demo data, not live numbers", that is the
+labelled fallback working as designed — the verdict that follows is
+real captured demo data, never passed off as live. Health check:
+/health on the same host reports the live build and verdict mode.
+No login anywhere. Daily call cap and rate
 limits protect the promo balance; if the phone door is capped, the
 chat door always works.
 ```
@@ -193,13 +212,13 @@ Use the ASCII diagram in `README.md` rendered as an image, or skip:
 the rules make it optional and the README carries it. Decide at
 submission time; do not block on it.
 
-## Measured field coverage (2026-12-25)
+## Measured field coverage (re-measured 2026-12-30)
 
 10 of 11 fields drafted; the 11th (architecture diagram) is optional.
 2 values are hand-fill placeholders by design (phone, video URL).
 Character counts measured on the fenced blocks above: name 18,
-elevator pitch **187 / 200 limit**, track 27, about 3,830, tags 112,
-try-it links 101, repo URL 47, testing instructions 785. Only the
+elevator pitch **187 / 200 limit**, track 27, about 4,885, tags 112,
+try-it links 101, repo URL 47, testing instructions 1,029. Only the
 elevator pitch has a known hard Devpost limit; re-verify limits on
 the live form at entry time.
 
@@ -208,7 +227,7 @@ the live form at entry time.
 - [ ] Devpost draft saved early; final submit by 26 Jan 2027
       01:00 IST internal target (official 06:30 IST).
 - [ ] Phone number pasted into the submission only — verified absent
-      from this repo (grep, 2026-12-25).
+      from this repo (grep, re-verified 2026-12-30).
 - [ ] Video public on YouTube, under 3:00, live call audible in the
       first 15 seconds, no third-party music/trademarks.
 - [ ] Repo public, MIT licence visible at top of repo page.
@@ -218,5 +237,6 @@ the live form at entry time.
 - [x] Data-key expiry cannot dead-loop judging: Pro -> free Demo ->
       labelled fixture chain shipped pass9 (simulated expired key
       proven); fixture numbers never presented as live.
-- [ ] `/health` shows current build, `verdict_mode` naming the chain,
+- [ ] `/health` shows current build (`pass10-pack-truth` at the
+      2026-12-30 sync), `verdict_mode` naming the chain, and
       `browser_call: true` on submission day.

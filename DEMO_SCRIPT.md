@@ -11,6 +11,11 @@ Numbers move with live data. Read what the agent actually says; never
 caption a number you expected. Reference points from 2026-12-23 live:
 Weird Cat FAIL 34, $500 exit impact 27.3%; Wrapped SOL exit impact
 under 0.1%. Fixture mode (no key): Weird Cat FAIL 21, exit 30.5%.
+Data chain is Pro key -> free Demo key -> labelled captured fixture
+(demo tokens only). If a live tier is unavailable the agent says so
+before the verdict, word for word: "Live data is unavailable right
+now, so this uses captured demo data, not live numbers." A non-demo
+token with dead keys gets an honest could-not-check, never a guess.
 
 ## Timed run (target 2:30)
 
@@ -46,7 +51,23 @@ say so on camera — "no flip, no alert; the flip path is covered by
 tests" — and show `test_watch_alert_on_verdict_flip` passing for
 3 seconds. Never fake a flip.
 
-**2:00–2:30 — close.**
+**2:00–2:15 — fallback-labelling beat (honesty, 15 seconds).**
+Do not fake a data outage. Two honest ways this lands, decided by
+what `/health` shows on filming day:
+- If the verdict earlier opened with "Live data is unavailable right
+  now, so this uses captured demo data, not live numbers" — keep it
+  in, caption that line, narration: "When live data lapses, it says
+  so out loud. Captured demo data, never dressed up as live."
+- If data was live throughout — show `/health` for 3 seconds
+  (`verdict_mode` naming the chain, e.g.
+  `live-pro+fixture-fallback`) with the same narration over it:
+  "Pro key, free Demo key, then labelled captured data. It never
+  presents stale numbers as live, and a token it cannot check gets
+  an honest could-not-check."
+Either way the beat is the label itself; never caption a fixture
+number as a live one.
+
+**2:15–2:30 — close.**
 You say: **"Goodbye."**
 End card, 3 lines max: phone + browser doors · deterministic verdict
 + exit quote + watch · Twilio Voice, Conversation Relay, Voice JS SDK.
@@ -61,6 +82,9 @@ Caption: "Risk screen, not financial advice."
 - **Live data looks odd / verdict differs from rehearsal** — keep
   filming, caption the spoken numbers. Only re-shoot if the agent
   errors or goes silent >10 s.
+- **Agent opens with the captured-demo-data label** — that is the
+  fallback working; keep filming, caption the label line (see the
+  2:00 beat), and caption the numbers as captured, not live.
 - **Phone door fails** — browser voice call; if that fails, chat door
   with the identical script. State which door was used in the
   submission text.
@@ -70,8 +94,12 @@ Caption: "Risk screen, not financial advice."
 
 ## Pre-flight (5 minutes, $0)
 
-1. `GET /health` — build marker current, `verdict_mode: live`,
-   `browser_call: true`.
+1. `GET /health` — build marker current (`pass10-pack-truth` at the
+   2026-12-30 sync), `verdict_mode` naming the configured chain
+   (`live-pro+fixture-fallback` that day; `live-pro+live-demo+
+   fixture-fallback` once the free Demo key is configured — never a
+   bare `live`), `browser_call: true`. Which mode you see decides
+   which variant of the 2:00 fallback beat you film.
 2. One chat-door pass of the exact lines above; note today's numbers.
 3. Daily call cap and $3 judging reserve untouched; demo calls are
    the only planned promo spend.
