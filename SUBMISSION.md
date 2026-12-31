@@ -2,7 +2,7 @@
 
 Draft prepared 2026-12-25 against the official rules at
 https://twilio.devpost.com/rules (read live that day); truth-synced
-2026-12-30 against the live build (`pass10-pack-truth`, `/health`
+2026-12-31 against the live build (`pass11-act-labelling`, `/health`
 `verdict_mode: live-pro+fixture-fallback` that day — free Demo tier
 not yet configured in the host env, labelled fixture fallback armed). Paste each
 fenced block into the matching Devpost field. Two values are
@@ -122,7 +122,7 @@ matching, and confirmation for medium confidence. Barge-in: interrupt
 handling so a caller can cut in mid-verdict with "exit quote".
 
 ## Accomplishments that we're proud of
-- 59 automated tests green, fixture mode, no keys or network needed.
+- 62 automated tests green, fixture mode, no keys or network needed.
 - Act-intent voice hardening measured: 37 judge-style phrasings went
   from 23 pass / 12 wrong-or-missed to 36 pass / 0 wrong; a second
   49-phrasing audit (2026-12-27) went 24 pass / 16 wrong to
@@ -237,6 +237,6 @@ the live form at entry time.
 - [x] Data-key expiry cannot dead-loop judging: Pro -> free Demo ->
       labelled fixture chain shipped pass9 (simulated expired key
       proven); fixture numbers never presented as live.
-- [ ] `/health` shows current build (`pass10-pack-truth` at the
-      2026-12-30 sync), `verdict_mode` naming the chain, and
+- [ ] `/health` shows current build (`pass11-act-labelling` at the
+      2026-12-31 sync), `verdict_mode` naming the chain, and
       `browser_call: true` on submission day.

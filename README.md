@@ -7,9 +7,9 @@ numbers behind it. Built for the Twilio Voice AI Hackathon
 internal submit target 26 Jan 01:00 IST). Devpost entry draft:
 `SUBMISSION.md` (rules re-verified live 2026-12-25).
 
-**Status: LIVE, build `pass10-pack-truth`.**
+**Status: LIVE, build `pass11-act-labelling`.**
 https://token-risk-hotline-production.up.railway.app/ — `/health`
-reports `browser_call: true` and (verified 2026-12-30)
+reports `browser_call: true` and (verified 2026-12-31)
 `verdict_mode: live-pro+fixture-fallback`: the CoinGecko Pro/Analyst
 key is configured, the free Demo tier is not yet configured in the
 host env, and labelled captured-fixture data is the final fallback
@@ -91,7 +91,7 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 59 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 62 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
@@ -157,7 +157,9 @@ spend without the owner's explicit yes.
 
 A verdict alone is advice. After any verdict the caller can act:
 - **"Exit quote" / "what if I sell Solana"** — deterministic estimate
-  of selling about $500 from current liquidity (the engine's
+  of selling about $500 from the liquidity behind the verdict
+  (spoken as captured demo data, not live numbers, when it is;
+  the engine's
   `exit_impact_500_pct`): fixture Weird Cat ≈ **30.5%** price impact
   vs Wrapped SOL **<0.1%**. Missing liquidity data → the agent says it
   cannot quote and will not guess. Always "an estimate, not a trade"
@@ -243,6 +245,14 @@ DEMO_SCRIPT gained a fallback-labelling beat: what the caller hears
 when data is captured demo data, never presented as live. 59/59
 tests unchanged.
 
+Pass 11 (2026-12-31, `pass11-act-labelling`): act-layer data-source
+labelling. The verdict labelled captured demo data, but the exit
+quote still claimed "current liquidity" and watch said "right now"
+on captured numbers — the exact February fallback path. Now both
+say "captured demo data, not live numbers" on fixture/fallback,
+keep current wording only on live data, and use neutral wording
+for unknown mode. 62/62 tests (3 new).
+
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —
 10/11 fields paste-ready (architecture diagram optional), elevator
@@ -308,7 +318,7 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 - **Barge-in fix live, real-voice confirmation pending:** pass 2 fixed
   the interrupt handling (invalid interruptible value, blocked loop,
   stale-speech cancel; tests green, and every build since pass 4,
-  including current `pass10-pack-truth`, carries it). One short real browser/phone call still needs to confirm it
+  including current `pass11-act-labelling`, carries it). One short real browser/phone call still needs to confirm it
   end to end; synthetic-voice loop (`voice-tests/`) proves
   TTS→ASR→agent, and token names are the weak link — the agent
   clarifies, never guesses.

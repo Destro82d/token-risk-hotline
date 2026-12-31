@@ -254,6 +254,23 @@ class RelaySession:
         self.last_result = result
         return result, None
 
+    @staticmethod
+    def _data_source(result):
+        """'captured' / 'live' / 'unknown' for a verdict result.
+
+        The verdict script labels captured demo data, but the act
+        layer must too (Dec 31 pass 11): before this, a fixture exit
+        quote claimed "current liquidity" and watch said "right
+        now" on captured numbers — exactly the February-judging
+        fallback path. Unknown mode (fake results in tests) gets
+        neutral wording, never a live claim."""
+        mode = result.get("data_mode") or result.get("mode") or ""
+        if mode in ("fixture", "fixture-fallback"):
+            return "captured"
+        if mode.startswith("live"):
+            return "live"
+        return "unknown"
+
     def _exit_quote(self, query):
         result, clarify = self._resolve_for_action(query)
         if result is None:
@@ -271,12 +288,18 @@ class RelaySession:
                              if impact < 0.1 else
                              f"about {impact:.1f} percent")
             verdict_word = result["verdict"].title()
+            source = self._data_source(result)
+            estimate_from = (
+                "captured demo data, not live numbers"
+                if source == "captured" else
+                "current liquidity" if source == "live" else
+                "the liquidity in the last check")
             script = (f"Exit quote for {name}. Selling about five "
                       f"hundred dollars worth would move the price "
                       f"{spoken_impact} against you, before fees. "
                       f"The verdict is still {verdict_word}, "
                       f"{result.get('score')} out of 100. That is an "
-                      "estimate from current liquidity, not a trade. "
+                      f"estimate from {estimate_from}, not a trade. "
                       "This is a risk screen, not financial advice.")
         self.last_script = script
         log_event("exit_quote", self.caller_id,
@@ -304,8 +327,13 @@ class RelaySession:
             self.watchlist.append({"name": name,
                                    "verdict": result["verdict"],
                                    "score": result.get("score")})
+        source = self._data_source(result)
+        when = ("in the captured demo data, not live numbers"
+                if source == "captured" else
+                "right now" if source == "live" else
+                "in the last check")
         script = (f"Watching {name}. It is {result['verdict'].title()} "
-                  f"at {result.get('score')} out of 100 right now. "
+                  f"at {result.get('score')} out of 100 {when}. "
                   "Ask me to check it again on this call and I will "
                   "flag it first if the verdict has changed. Say, "
                   "what am I watching, anytime.")
@@ -696,7 +724,7 @@ class Handler(BaseHTTPRequestHandler):
         self.path = urlparse(self.path).path
         if self.path == "/health":
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass10-pack-truth",
+                {"status": "ok", "build": "pass11-act-labelling",
                  "verdict_mode": configured_data_mode(),
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),

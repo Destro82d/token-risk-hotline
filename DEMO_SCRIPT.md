@@ -94,8 +94,8 @@ Caption: "Risk screen, not financial advice."
 
 ## Pre-flight (5 minutes, $0)
 
-1. `GET /health` — build marker current (`pass10-pack-truth` at the
-   2026-12-30 sync), `verdict_mode` naming the configured chain
+1. `GET /health` — build marker current (`pass11-act-labelling` at the
+   2026-12-31 sync), `verdict_mode` naming the configured chain
    (`live-pro+fixture-fallback` that day; `live-pro+live-demo+
    fixture-fallback` once the free Demo key is configured — never a
    bare `live`), `browser_call: true`. Which mode you see decides

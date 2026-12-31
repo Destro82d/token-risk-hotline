@@ -888,3 +888,54 @@ class CoinGeckoFallbackTests(unittest.TestCase):
         self.assertFalse(r["fallback"])
         self.assertIn("captured demo data, not live numbers",
                       r["spoken_script"])
+
+
+class ActLabellingTests(unittest.TestCase):
+    """Dec 31 pass 11: the act layer labels its data source like the
+    verdict does. Before: a fixture exit quote claimed "current
+    liquidity" and watch said "right now" on captured numbers."""
+
+    def _say(self, s, text):
+        return spoken(s.handle_message(
+            {"type": "prompt", "voicePrompt": text}))
+
+    def _session(self, mode):
+        def fake(q):
+            return {"verdict": "FAIL", "score": 21, "name": "Weird Cat",
+                    "needs_clarification": False, "data_mode": mode,
+                    "numbers": {"exit_impact_500_pct": 30.5},
+                    "spoken_script": "Fail. Weird Cat scores 21."}
+        cfg = fraud.FraudConfig(environ={
+            "HOTLINE_DAILY_CALL_CAP": "1000",
+            "HOTLINE_CALLS_PER_NUMBER_PER_HOUR": "1000"})
+        s = relay_server.RelaySession(
+            guard=fraud.FraudGuard(config=cfg),
+            llm=llm_chain.LLMChain(environ={}), verdict_fn=fake)
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        return s
+
+    def test_captured_exit_and_watch_labelled_not_live(self):
+        for mode in ("fixture", "fixture-fallback"):
+            s = make_session() if mode == "fixture" else \
+                self._session(mode)
+            out = self._say(s, "exit quote for Weird Cat")
+            self.assertIn("captured demo data, not live numbers", out)
+            self.assertNotIn("current liquidity", out)
+            out = self._say(s, "watch Weird Cat")
+            self.assertIn("captured demo data, not live numbers", out)
+            self.assertNotIn("right now", out)
+
+    def test_live_exit_and_watch_keep_current_wording(self):
+        s = self._session("live-pro")
+        self.assertIn("current liquidity",
+                      self._say(s, "exit quote for Weird Cat"))
+        self.assertIn("right now", self._say(s, "watch Weird Cat"))
+
+    def test_unknown_mode_never_claims_live(self):
+        s = self._session("unavailable")
+        out = self._say(s, "exit quote for Weird Cat")
+        self.assertNotIn("current liquidity", out)
+        self.assertIn("last check", out)
+        out = self._say(s, "watch Weird Cat")
+        self.assertNotIn("right now", out)
