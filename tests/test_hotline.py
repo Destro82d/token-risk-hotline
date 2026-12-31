@@ -939,3 +939,44 @@ class ActLabellingTests(unittest.TestCase):
         self.assertIn("last check", out)
         out = self._say(s, "watch Weird Cat")
         self.assertNotIn("right now", out)
+
+
+class JudgeDoorTests(unittest.TestCase):
+    """Pass 12: landing page judge path + HEAD/favicon probes."""
+
+    def _serve(self):
+        import threading
+        import urllib.request
+        server = relay_server.HotlineServer(
+            ("127.0.0.1", 0), relay_server.Handler,
+            guard=fraud.FraudGuard(config=fraud.FraudConfig(environ={})),
+            llm=llm_chain.LLMChain(environ={}))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server, urllib.request
+
+    def test_landing_page_one_tap_and_no_dev_copy(self):
+        server, urllib_request = self._serve()
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        with urllib_request.urlopen(url, timeout=5) as res:
+            page = res.read().decode()
+            self.assertEqual(res.headers.get("X-Content-Type-Options"),
+                             "nosniff")
+        for chip in ("check Weird Cat", "check Solana", "exit quote",
+                     "watch it"):
+            self.assertIn(f'data-msg="{chip}"', page)
+        self.assertIn("labelled captured demo data", page)
+        self.assertNotIn("relay_server.py", page)
+        self.assertNotIn("judge/demo fallback", page)
+
+    def test_head_and_favicon_do_not_501_or_404(self):
+        server, urllib_request = self._serve()
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        for path in ("/", "/health"):
+            req = urllib_request.Request(base + path, method="HEAD")
+            with urllib_request.urlopen(req, timeout=5) as res:
+                self.assertEqual(res.status, 200)
+        with urllib_request.urlopen(base + "/favicon.ico",
+                                    timeout=5) as res:
+            self.assertEqual(res.status, 204)

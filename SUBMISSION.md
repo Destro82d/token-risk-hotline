@@ -2,9 +2,9 @@
 
 Draft prepared 2026-12-25 against the official rules at
 https://twilio.devpost.com/rules (read live that day); truth-synced
-2026-12-31 against the live build (`pass11-act-labelling`, `/health`
-`verdict_mode: live-pro+fixture-fallback` that day — free Demo tier
-not yet configured in the host env, labelled fixture fallback armed). Paste each
+2026-12-31 against the live build (`pass12-judge-door`, `/health`
+`verdict_mode: live-pro+live-demo+fixture-fallback` — free Demo tier
+active, labelled fixture fallback armed behind it). Paste each
 fenced block into the matching Devpost field. Two values are
 deliberately NOT in this public repo and must be filled in by hand at
 submission time: the phone number and the YouTube video URL.
@@ -237,6 +237,6 @@ the live form at entry time.
 - [x] Data-key expiry cannot dead-loop judging: Pro -> free Demo ->
       labelled fixture chain shipped pass9 (simulated expired key
       proven); fixture numbers never presented as live.
-- [ ] `/health` shows current build (`pass11-act-labelling` at the
+- [ ] `/health` shows current build (`pass12-judge-door` at the
       2026-12-31 sync), `verdict_mode` naming the chain, and
       `browser_call: true` on submission day.

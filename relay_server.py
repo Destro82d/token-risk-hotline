@@ -724,7 +724,7 @@ class Handler(BaseHTTPRequestHandler):
         self.path = urlparse(self.path).path
         if self.path == "/health":
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass11-act-labelling",
+                {"status": "ok", "build": "pass12-judge-door",
                  "verdict_mode": configured_data_mode(),
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
@@ -733,14 +733,33 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in ("/", "/browser_call.html"):
             page = Path(__file__).with_name("browser_call.html")
             if page.exists():
-                self._send(200, page.read_text(), "text/html; charset=utf-8")
+                self._send(200, page.read_text(), "text/html; charset=utf-8",
+                           headers={"Cache-Control": "no-cache",
+                                    "X-Content-Type-Options": "nosniff",
+                                    "Referrer-Policy": "no-referrer"})
             else:
                 self._send(404, json.dumps({"error": "page not found"}))
+        elif self.path == "/favicon.ico":
+            self._send(204, b"")
         elif self.path == "/token":
             self._handle_token()
         else:
             self._send(404, json.dumps({"error": "not found"}))
 
+
+    def do_HEAD(self):
+        # Link previews and uptime checks probe with HEAD; answer like
+        # GET on the public paths instead of BaseHTTPRequestHandler 501.
+        self.path = urlparse(self.path).path
+        if self.path in ("/", "/browser_call.html", "/health",
+                         "/favicon.ico"):
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
     def _client_ip(self):
         # Behind Railway's proxy the real client is the first

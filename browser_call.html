@@ -3,88 +3,193 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Risk Hotline</title>
+<title>Token Risk Hotline — PASS / CAUTION / FAIL before you buy</title>
+<meta name="description" content="Name a Solana token, hear a deterministic PASS / CAUTION / FAIL risk verdict with the numbers behind it. Voice hotline + text chat. Not financial advice.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%230b1220'/%3E%3Ctext x='50' y='66' font-size='52' text-anchor='middle' fill='%23f5c518' font-family='sans-serif' font-weight='bold'%3E!%3C/text%3E%3C/svg%3E">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
-  #log { border: 1px solid #ccc; border-radius: 8px; padding: 1rem; min-height: 180px; }
-  .you { text-align: right; color: #14532d; }
-  .bot { color: #111; }
-  form { display: flex; gap: .5rem; margin-top: .5rem; }
-  input { flex: 1; padding: .6rem; }
-  button { padding: .6rem 1rem; }
-  .note { color: #555; font-size: .9rem; }
+  :root{--bg:#0b1220;--card:#121c30;--card2:#0f1729;--line:#24314d;--text:#eef2f9;--muted:#9fb0c9;--accent:#f5c518;--pass:#2fbf71;--caution:#f5a623;--fail:#e5484d}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(900px 500px at 50% -10%,#1b2b4d,var(--bg));color:var(--text);margin:0;padding:1.25rem 1rem 3rem}
+  main{max-width:680px;margin:0 auto}
+  .kicker{letter-spacing:.14em;text-transform:uppercase;font-size:.72rem;color:var(--accent);font-weight:700;margin:0 0 .4rem}
+  h1{font-size:2.1rem;line-height:1.1;margin:0 0 .6rem}
+  .lede{color:var(--muted);font-size:1.05rem;line-height:1.55;margin:0 0 1rem}
+  .pills{display:flex;gap:.5rem;flex-wrap:wrap;margin:0 0 1.25rem}
+  .pill{font-weight:800;font-size:.8rem;letter-spacing:.06em;padding:.35rem .8rem;border-radius:999px;border:1.5px solid}
+  .pill.pass{color:var(--pass);border-color:var(--pass)} .pill.caution{color:var(--caution);border-color:var(--caution)} .pill.fail{color:var(--fail);border-color:var(--fail)}
+  .card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:1.1rem;margin:0 0 1rem;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+  .card h2{margin:0 0 .35rem;font-size:1.15rem}
+  .note{color:var(--muted);font-size:.92rem;line-height:1.5;margin:.25rem 0 .8rem}
+  .chips{display:flex;gap:.5rem;flex-wrap:wrap;margin:0 0 .8rem}
+  .chip{background:#1a2742;color:var(--text);border:1px solid var(--line);border-radius:999px;padding:.55rem .95rem;font-size:.95rem;cursor:pointer;min-height:44px}
+  .chip:hover,.chip:focus-visible{border-color:var(--accent);outline:none}
+  .chip:disabled{opacity:.45;cursor:wait}
+  #log{display:flex;flex-direction:column;gap:.6rem;min-height:150px;max-height:46vh;overflow-y:auto;padding:.25rem}
+  .msg{max-width:88%;padding:.7rem .9rem;border-radius:14px;line-height:1.5;font-size:.98rem;white-space:pre-wrap;overflow-wrap:anywhere}
+  .bot{background:#1a2742;align-self:flex-start;border-bottom-left-radius:4px}
+  .you{background:var(--accent);color:#141414;align-self:flex-end;border-bottom-right-radius:4px;font-weight:600}
+  .badge{display:inline-block;font-weight:900;letter-spacing:.05em;font-size:.78rem;padding:.15rem .6rem;border-radius:6px;margin-bottom:.45rem;color:#0b1220}
+  .badge.PASS{background:var(--pass)} .badge.CAUTION{background:var(--caution)} .badge.FAIL{background:var(--fail);color:#fff}
+  .pending{color:var(--muted);font-style:italic}
+  form{display:flex;gap:.5rem;margin-top:.8rem}
+  input{flex:1;min-width:0;padding:.8rem;border-radius:12px;border:1px solid var(--line);background:#0b1220;color:var(--text);font-size:1rem;min-height:48px}
+  input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  button.primary{background:var(--accent);color:#141414;border:0;border-radius:12px;padding:.8rem 1.3rem;font-weight:800;font-size:1rem;cursor:pointer;min-height:48px}
+  button.primary:disabled{opacity:.45;cursor:wait}
+  button.ghost{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:.8rem 1.1rem;font-weight:700;cursor:pointer;min-height:48px}
+  button.ghost:disabled{opacity:.4;cursor:default}
+  .callrow{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+  .dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;background:#5b6b87;margin-right:.45rem;vertical-align:middle}
+  .dot.ready{background:var(--pass)} .dot.live{background:var(--fail)}
+  ol.steps{margin:.4rem 0 0;padding-left:1.3rem;color:var(--muted);line-height:1.65}
+  ol.steps strong{color:var(--text)}
+  footer{color:var(--muted);font-size:.88rem;line-height:1.6;text-align:center;margin-top:1.5rem}
 </style>
 </head>
 <body>
-<h1>Token Risk Hotline</h1>
-<p>Ask about a Solana token. You get a deterministic
-<strong>PASS / CAUTION / FAIL</strong> verdict with the numbers behind it.
-Demo tokens: Solana, Funny Money, Weird Cat, Ant — or paste a Solana
-token address. After a verdict, try <strong>exit quote</strong> or
-<strong>watch it</strong>. This is a risk screen, not financial advice.</p>
+<main>
+  <p class="kicker">Voice AI hotline · Solana token risk screen</p>
+  <h1>Token Risk Hotline</h1>
+  <p class="lede">Before you buy a memecoin, ask the hotline. Name a token and
+  hear a deterministic verdict — with the liquidity and holder numbers behind
+  it, in plain words. Same agent by voice or text.</p>
+  <div class="pills" aria-label="Possible verdicts">
+    <span class="pill pass">PASS</span><span class="pill caution">CAUTION</span><span class="pill fail">FAIL</span>
+  </div>
 
-<h2>Text chat (works now, no telephony)</h2>
-<div id="log" aria-live="polite"></div>
-<form id="chat-form">
-  <input id="chat-input" autocomplete="off" maxlength="500"
-         placeholder="Try: check Weird Cat">
-  <button type="submit">Ask</button>
-</form>
-<p class="note">Talks to <code>POST /chat</code> on relay_server.py —
-the judge/demo fallback door that needs no phone number.</p>
+  <section class="card" aria-labelledby="try-h">
+    <h2 id="try-h">Try it now — one tap</h2>
+    <p class="note">Demo tokens, or type any Solana token name / address below.
+    After a verdict, ask for an <strong>exit quote</strong> (“what would selling
+    cost me?”) or say <strong>watch it</strong>.</p>
+    <div class="chips" id="chips">
+      <button type="button" class="chip" data-msg="check Weird Cat">Check Weird Cat</button>
+      <button type="button" class="chip" data-msg="check Solana">Check Solana</button>
+      <button type="button" class="chip" data-msg="check Funny Money">Check Funny Money</button>
+      <button type="button" class="chip" data-msg="check Ant">Check Ant</button>
+      <button type="button" class="chip" data-msg="exit quote">Exit quote</button>
+      <button type="button" class="chip" data-msg="watch it">Watch it</button>
+    </div>
+    <div id="log" aria-live="polite" aria-label="Hotline conversation"></div>
+    <form id="chat-form">
+      <input id="chat-input" autocomplete="off" maxlength="500"
+             placeholder="Try: check Weird Cat" aria-label="Ask the hotline">
+      <button type="submit" class="primary" id="ask-btn">Ask</button>
+    </form>
+  </section>
 
-<h2>Browser voice call</h2>
-<p class="note">Talk to the same agent from this page — no phone number
-needed. Your browser will ask for microphone permission. The call goes
-through Twilio Voice to the hotline's Conversation Relay agent.
-No secrets live in this page; the server mints a short-lived token.</p>
-<button id="call-btn" disabled>Call the hotline</button>
-<button id="hangup-btn" disabled>Hang up</button>
-<p id="call-status" class="note">Checking browser calling…</p>
+  <section class="card" aria-labelledby="call-h">
+    <h2 id="call-h">Or talk to it</h2>
+    <p class="note">Browser voice call through Twilio — no phone number needed.
+    Your browser will ask for microphone permission. Interrupt it mid-sentence;
+    it stops and listens.</p>
+    <div class="callrow">
+      <button id="call-btn" class="primary" disabled>Call the hotline</button>
+      <button id="hangup-btn" class="ghost" disabled>Hang up</button>
+    </div>
+    <p class="note" style="margin-top:.8rem"><span class="dot" id="call-dot"></span><span id="call-status">Checking browser calling…</span></p>
+  </section>
+
+  <section class="card" aria-labelledby="how-h">
+    <h2 id="how-h">How the verdict works</h2>
+    <ol class="steps">
+      <li><strong>Rules, not vibes.</strong> Liquidity, holder concentration and
+      market data feed a fixed scoring rubric — same numbers, same verdict.</li>
+      <li><strong>Live data first.</strong> CoinGecko live tiers are tried in
+      order; if they are unreachable, demo tokens fall back to clearly
+      <em>labelled captured demo data</em> — never passed off as live.</li>
+      <li><strong>It acts, not just scores.</strong> Exit quotes estimate your
+      sell impact; the watchlist flags verdict changes on re-check.</li>
+      <li><strong>It refuses to guess.</strong> Unknown token? It says so and
+      asks for the address instead of inventing a score.</li>
+    </ol>
+  </section>
+
+  <footer>A risk screen, not financial advice. Verdicts explain their numbers;
+  the decision — and the money — stays yours.</footer>
+</main>
 
 <!-- Twilio Voice JS SDK 2.x is no longer hosted on Twilio's own CDN;
      pinned release served from jsDelivr's npm mirror. -->
 <script src="https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.19.2/dist/twilio.min.js"></script>
 <script>
 "use strict";
-// ---- Text chat: fully working against /chat ----
+// ---- Text chat against /chat ----
 let sessionId = null;
+let busy = false;
 const log = document.getElementById("log");
+const askBtn = document.getElementById("ask-btn");
+const chips = [...document.querySelectorAll(".chip")];
+
+function scrollLog() { log.scrollTop = log.scrollHeight; }
 function addLine(text, cls) {
-  const p = document.createElement("p");
-  p.className = cls; p.textContent = text; log.appendChild(p);
+  const p = document.createElement("div");
+  p.className = "msg " + cls;
+  // Surface the verdict as a badge; the reply text itself is unchanged.
+  const m = cls === "bot" && text.match(/\b(Pass|Caution|Fail)\.\s/);
+  if (m) {
+    const b = document.createElement("span");
+    b.className = "badge " + m[1].toUpperCase();
+    b.textContent = m[1].toUpperCase();
+    p.appendChild(b);
+    p.appendChild(document.createElement("br"));
+  }
+  p.appendChild(document.createTextNode(text));
+  log.appendChild(p); scrollLog();
   return p;
 }
-addLine("Welcome to the Token Risk Hotline. Try: check Weird Cat — " +
-        "or Solana, Funny Money, Ant.", "bot");
-document.getElementById("chat-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const input = document.getElementById("chat-input");
-  const message = input.value.trim();
-  if (!message) return;
-  addLine(message, "you"); input.value = "";
-  const pending = addLine("Checking…", "bot");
+function setBusy(on) {
+  busy = on;
+  askBtn.disabled = on;
+  chips.forEach(c => c.disabled = on);
+}
+async function ask(message) {
+  if (busy || !message) return;
+  addLine(message, "you");
+  setBusy(true);
+  const pending = addLine("Checking…", "bot pending");
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const s = Math.round((Date.now() - started) / 1000);
+    pending.textContent = s < 3 ? "Checking…" :
+      "Checking… live market data can take a few seconds (" + s + "s)";
+    scrollLog();
+  }, 1000);
   try {
     const res = await fetch("/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({message, session_id: sessionId}),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     sessionId = data.session_id || sessionId;
-    pending.textContent = data.reply || data.error || "No reply.";
+    pending.remove();
+    addLine(data.reply || data.error ||
+            "No reply from the hotline. Please try again.", "bot");
   } catch (err) {
-    pending.textContent =
-      "Could not reach the hotline server. Is relay_server.py running?";
+    pending.remove();
+    addLine("Could not reach the hotline server. Please try again in a moment.", "bot");
+  } finally {
+    clearInterval(tick);
+    setBusy(false);
   }
+}
+addLine("Welcome to the Token Risk Hotline. Tap a token above, or type one — " +
+        "for example: check Weird Cat.", "bot");
+document.getElementById("chat-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = document.getElementById("chat-input");
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = "";
+  ask(message);
 });
+chips.forEach(c => c.addEventListener("click", () => ask(c.dataset.msg)));
 
 // ---- Browser voice call: Twilio Voice JS SDK v2 ----
-// Flow: GET /token (server mints 1h JWT) -> new Twilio.Device(token)
-// -> device.connect() -> TwiML App voice URL POST /twiml on this
-// server -> ConversationRelay TwiML -> same RelaySession as PSTN.
 const callBtn = document.getElementById("call-btn");
 const hangupBtn = document.getElementById("hangup-btn");
 const callStatus = document.getElementById("call-status");
+const callDot = document.getElementById("call-dot");
 let device = null;
 let activeCall = null;
 
@@ -92,6 +197,8 @@ function setCallUi(state, message) {
   callStatus.textContent = message;
   callBtn.disabled = state !== "ready";
   hangupBtn.disabled = state !== "in-call" && state !== "connecting";
+  callDot.className = "dot" + (state === "ready" ? " ready" :
+                               state === "in-call" ? " live" : "");
 }
 
 async function fetchToken() {
@@ -105,7 +212,7 @@ async function fetchToken() {
 
 async function initDevice() {
   if (!window.Twilio || !Twilio.Device) {
-    setCallUi("off", "Voice SDK failed to load. Text chat above works.");
+    setCallUi("off", "Voice could not load here — the text chat above reaches the same agent.");
     return;
   }
   try {
@@ -116,13 +223,13 @@ async function initDevice() {
     });
     device.on("error", (err) => {
       setCallUi(device ? "ready" : "off",
-                "Call error: " + (err.message || err.code || err));
+                "Call error: " + (err.message || err.code || err) +
+                " — text chat above still works.");
     });
     await device.register();
     setCallUi("ready", "Ready. Tap Call, allow the microphone, then say a token name.");
   } catch (err) {
-    setCallUi("off", "Browser calling not configured yet (" + err.message +
-                     "). Text chat above works.");
+    setCallUi("off", "Browser calling is unavailable right now — the text chat above reaches the same agent.");
   }
 }
 

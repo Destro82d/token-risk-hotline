@@ -7,12 +7,12 @@ numbers behind it. Built for the Twilio Voice AI Hackathon
 internal submit target 26 Jan 01:00 IST). Devpost entry draft:
 `SUBMISSION.md` (rules re-verified live 2026-12-25).
 
-**Status: LIVE, build `pass11-act-labelling`.**
+**Status: LIVE, build `pass12-judge-door`.**
 https://token-risk-hotline-production.up.railway.app/ — `/health`
 reports `browser_call: true` and (verified 2026-12-31)
-`verdict_mode: live-pro+fixture-fallback`: the CoinGecko Pro/Analyst
-key is configured, the free Demo tier is not yet configured in the
-host env, and labelled captured-fixture data is the final fallback
+`verdict_mode: live-pro+live-demo+fixture-fallback` (Demo key
+activated by redeploy 2026-12-31): CoinGecko Pro/Analyst first,
+free Demo tier second, labelled captured-fixture data final fallback
 for demo tokens only (see pass 9 below). A US Twilio number is wired
 to `POST /twiml` with signature validation active. The number itself
 is shared in the hackathon submission, not this public repo, so promo
@@ -253,6 +253,15 @@ say "captured demo data, not live numbers" on fixture/fallback,
 keep current wording only on live data, and use neutral wording
 for unknown mode. 62/62 tests (3 new).
 
+Pass 12 (2026-12-31, `pass12-judge-door`): judge first-30-seconds
+pass. Landing page rebuilt: one-tap demo-token chips, verdict badge,
+elapsed-time progress on slow live checks, double-submit guard,
+chat auto-scroll, voice card with status dot, how-it-works/honesty
+section, internal dev copy removed. Server: HEAD probes answered
+(was 501), favicon 204, page cache/security headers. Stale
+"Demo tier not configured" copy corrected in README/SUBMISSION
+(Demo key live since the Dec 31 redeploy).
+
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —
 10/11 fields paste-ready (architecture diagram optional), elevator
@@ -318,7 +327,7 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 - **Barge-in fix live, real-voice confirmation pending:** pass 2 fixed
   the interrupt handling (invalid interruptible value, blocked loop,
   stale-speech cancel; tests green, and every build since pass 4,
-  including current `pass11-act-labelling`, carries it). One short real browser/phone call still needs to confirm it
+  including current `pass12-judge-door`, carries it). One short real browser/phone call still needs to confirm it
   end to end; synthetic-voice loop (`voice-tests/`) proves
   TTS→ASR→agent, and token names are the weak link — the agent
   clarifies, never guesses.
