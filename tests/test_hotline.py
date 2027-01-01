@@ -1020,3 +1020,174 @@ class JudgeDoorTests(unittest.TestCase):
         with urllib_request.urlopen(base + "/favicon.ico",
                                     timeout=5) as res:
             self.assertEqual(res.status, 204)
+
+
+class AdaptionReviewTests(unittest.TestCase):
+    """Jan 1 Adaption (GLM-5.2 + DeepSeek) review regressions."""
+
+    def _say(self, s, text):
+        return spoken(s.handle_message(
+            {"type": "prompt", "voicePrompt": text, "last": True}))
+
+    def _primed_watch(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self._say(s, "check Weird Cat")
+        self._say(s, "watch it")
+        self._say(s, "check Ant")
+        self._say(s, "watch it")
+        return s
+
+    def test_except_scope_never_removes_excepted_token(self):
+        for phrase in ("clear watchlist except Ant",
+                       "unwatch all, not Ant",
+                       "clear my watchlist but not Weird Cat"):
+            self.assertEqual(
+                llm_chain.parse_intent_rule(phrase)["intent"],
+                "unknown", phrase)
+            s = self._primed_watch()
+            self._say(s, phrase)
+            self.assertEqual(len(s.watchlist), 2, phrase)
+
+    def test_unwatch_all_clears_list(self):
+        self.assertEqual(
+            llm_chain.parse_intent_rule("unwatch all")["intent"],
+            "clear_watchlist")
+        s = self._primed_watch()
+        out = self._say(s, "unwatch all")
+        self.assertIn("Cleared your watchlist", out)
+        self.assertEqual(s.watchlist, [])
+
+    def test_mixed_confirmation_is_not_yes(self):
+        for phrase in ("yeah nah", "no, yes"):
+            self.assertEqual(
+                llm_chain.parse_intent_rule(phrase)["intent"],
+                "unknown", phrase)
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self.assertIn("Did you mean Weird Cat",
+                      self._say(s, "check weirdcattt"))
+        out = self._say(s, "yeah nah")
+        self.assertIn("Was that yes or no", out)
+        self.assertIsNotNone(s.pending_candidate)
+        self.assertIn("Fail. Weird Cat", self._say(s, "yes"))
+
+    def test_stale_candidate_cleared_by_new_request(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self._say(s, "check weirdcattt")
+        self.assertIsNotNone(s.pending_candidate)
+        self._say(s, "help")
+        self.assertIsNone(s.pending_candidate)
+
+    def test_ants_mishearing_resolves(self):
+        self.assertEqual(verdict.resolve_token("check ants")[1],
+                         "mishearing")
+
+    def test_rephrase_must_keep_advice_and_numbers(self):
+        original = ("Pass. Solana scores 92 out of 100. "
+                    "This is a risk screen, not financial advice.")
+        self.assertFalse(llm_chain.validate_rephrase(
+            original, "Pass. Solana scores 92 out of 100.", "Pass"))
+        self.assertFalse(llm_chain.validate_rephrase(
+            original,
+            "Pass. Solana scores 92. Not financial advice.", "Pass"))
+        self.assertFalse(llm_chain.validate_rephrase(
+            original,
+            "Password. Solana scores 92 out of 100. "
+            "Not financial advice.", "Pass"))
+
+    def test_watchlist_identity_by_address_not_name(self):
+        results = [
+            {"verdict": "PASS", "score": 92, "name": "Solana",
+             "token_address": "ADDR1", "needs_clarification": False,
+             "numbers": {},
+             "spoken_script": "Pass. Solana scores 92 out of 100. "
+                              "Not financial advice."},
+            {"verdict": "CAUTION", "score": 55,
+             "name": "Wrapped SOL", "token_address": "ADDR1",
+             "needs_clarification": False, "numbers": {},
+             "spoken_script": "Caution. Wrapped SOL scores 55 out "
+                              "of 100. Not financial advice."},
+        ]
+        cfg = fraud.FraudConfig(environ={
+            "HOTLINE_DAILY_CALL_CAP": "1000",
+            "HOTLINE_CALLS_PER_NUMBER_PER_HOUR": "1000"})
+        s = relay_server.RelaySession(
+            guard=fraud.FraudGuard(config=cfg),
+            llm=llm_chain.LLMChain(environ={}),
+            verdict_fn=lambda q: results.pop(0))
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        self.assertIn("Watching Solana", self._say(s, "watch Solana"))
+        out = self._say(s, "check Solana")
+        self.assertIn("Alert. Solana changed from Pass to Caution", out)
+
+    def test_chat_does_not_consume_call_daily_cap(self):
+        cfg = fraud.FraudConfig(environ={
+            "HOTLINE_DAILY_CALL_CAP": "1",
+            "HOTLINE_CHAT_DAILY_CAP": "5",
+            "HOTLINE_CALLS_PER_NUMBER_PER_HOUR": "100",
+            "HOTLINE_CALLS_PER_IP_PER_HOUR": "100"})
+        guard = fraud.FraudGuard(config=cfg)
+        for i in range(5):
+            self.assertTrue(guard.check_call(
+                caller_id=f"chat:s{i}", ip="1.2.3.4",
+                channel="chat")[0])
+        self.assertFalse(guard.check_call(
+            caller_id="chat:s6", ip="1.2.3.4", channel="chat")[0])
+        # Phone cap untouched by chat traffic.
+        self.assertTrue(guard.check_call(
+            caller_id="+919999999999")[0])
+
+    def test_ws_fragmented_frame_fin_bit(self):
+        mask = b"\x01\x02\x03\x04"
+        def frame(first_byte, payload):
+            masked = bytes(b ^ mask[i % 4]
+                           for i, b in enumerate(payload))
+            return bytes([first_byte, 0x80 | len(payload)]) + mask + masked
+        fin, opcode, payload, _ = relay_server.ws_decode_frame_full(
+            frame(0x01, b'{"type":'))
+        self.assertFalse(fin)
+        self.assertEqual(opcode, 0x1)
+        fin, opcode, payload, _ = relay_server.ws_decode_frame_full(
+            frame(0x80, b'"help"}'))
+        self.assertTrue(fin)
+        self.assertEqual(opcode, 0x0)
+
+    def test_chat_non_dict_payload_is_400_not_crash(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        server = relay_server.HotlineServer(
+            ("127.0.0.1", 0), relay_server.Handler,
+            guard=fraud.FraudGuard(config=fraud.FraudConfig(environ={})),
+            llm=llm_chain.LLMChain(environ={}))
+        thread = threading.Thread(target=server.serve_forever,
+                                  daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_address[1]}/chat"
+            for body in (b"[]", b"null", b'{"message": ["x"]}'):
+                req = urllib.request.Request(
+                    url, data=body,
+                    headers={"Content-Type": "application/json"})
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(ctx.exception.code, 400, body)
+            # Server still answers normally afterwards.
+            req = urllib.request.Request(
+                url, data=json.dumps(
+                    {"message": "check Weird Cat",
+                     "session_id": "after-bad"}).encode(),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=5) as res:
+                self.assertEqual(res.status, 200)
+                self.assertIn("Weird Cat",
+                              json.loads(res.read())["reply"])
+        finally:
+            server.shutdown()
+            server.server_close()

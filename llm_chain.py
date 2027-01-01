@@ -76,6 +76,19 @@ def parse_intent_rule(text):
     if re.search(r"\b(don t|do not|never)\s+(stop|remove|unwatch|"
                  r"unfollow|delete|clear)\b", low):
         return {"intent": "watchlist", "token_query": None, "source": "rule"}
+    # Scope exceptions (Jan 1 Adaption review): "clear watchlist
+    # except Ant" / "unwatch all, not Ant" must never remove the
+    # excepted token, which is what the plain unwatch rule did.
+    # Clarify instead of doing the opposite of what was asked.
+    if re.search(r"\b(clear|delete|empty|wipe|unwatch|unfollow|"
+                 r"remove|stop watching|stop tracking)\b.*"
+                 r"\b(except|but not|not)\b", low):
+        return {"intent": "unknown", "token_query": None, "source": "rule"}
+    # "unwatch all" means clear the list, not just the last token.
+    if re.search(r"\b(unwatch|unfollow|remove|stop watching|"
+                 r"stop tracking)\s+(all|everything)\b", low):
+        return {"intent": "clear_watchlist", "token_query": None,
+                "source": "rule"}
     negated = re.search(
         r"\b(don t|do not|never)\s+(watch|track|monitor|alert|sell|exit|"
         r"check|dump|follow)\b", low)
@@ -160,6 +173,12 @@ def parse_intent_rule(text):
         return {"intent": "goodbye", "token_query": None, "source": "rule"}
     if any(p in low for p in _HELP):
         return {"intent": "help", "token_query": None, "source": "rule"}
+    # Mixed confirmation ("yeah nah", "no, yes") is ambiguous: never
+    # read it as a plain yes/no for a pending candidate.
+    _words = set(low.split())
+    if _words & {"yes", "yeah", "yep", "sure"} and \
+            _words & {"no", "nope", "nah"}:
+        return {"intent": "unknown", "token_query": None, "source": "rule"}
     if low in _YES or low.startswith(("yes ", "yeah ", "sure ")):
         return {"intent": "yes", "token_query": None, "source": "rule"}
     if low in _NO or low.startswith("no "):
@@ -185,10 +204,17 @@ def validate_rephrase(original, candidate, verdict_word):
         return False
     if re.search(r"[#*_`>\[\]$%]", candidate):
         return False
-    if verdict_word and verdict_word.lower() not in candidate.lower():
+    if verdict_word and not re.search(
+            r"\b" + re.escape(verdict_word.lower()) + r"\b",
+            candidate.lower()):
         return False
-    original_numbers = set(_NUMBER_RE.findall(original))
-    if not set(_NUMBER_RE.findall(candidate)) <= original_numbers:
+    # The advice line is part of the honesty contract, not polish.
+    if "not financial advice" in original.lower() and \
+            "not financial advice" not in candidate.lower():
+        return False
+    # Numbers must survive exactly: dropping one is changing facts.
+    if sorted(_NUMBER_RE.findall(candidate)) != \
+            sorted(_NUMBER_RE.findall(original)):
         return False
     return True
 
@@ -264,8 +290,12 @@ class LLMChain:
                 if parsed.get("intent") in ("check_token", "yes", "no",
                                              "repeat", "help", "goodbye",
                                              "unknown"):
+                    token_query = parsed.get("token_query")
+                    if token_query is not None and \
+                            not isinstance(token_query, str):
+                        token_query = None
                     return {"intent": parsed["intent"],
-                            "token_query": parsed.get("token_query"),
+                            "token_query": token_query,
                             "source": "llm"}
             except (ValueError, AttributeError):
                 pass

@@ -115,6 +115,12 @@ class RelaySession:
         # dropped instead of spoken over the caller (barge-in fix).
         self.speech_generation = 0
         self._gen_lock = threading.Lock()
+        # Serializes _answer per session: concurrent chat POSTs or
+        # relay worker threads must not interleave session state.
+        # RLock because the chat handler holds it across turn
+        # counting plus _answer. Interrupt handling does not take
+        # this lock, so barge-in stays responsive during a fetch.
+        self._answer_lock = threading.RLock()
         self._last_prompt = (None, 0.0)
 
     def _bump_generation(self):
@@ -194,7 +200,7 @@ class RelaySession:
             # Watch alert: a watched token whose verdict flipped since
             # it was added is announced before the fresh verdict.
             for entry in self.watchlist:
-                if entry["name"] == result.get("name"):
+                if self._same_token(entry, result):
                     if entry["verdict"] != result["verdict"]:
                         script = (f"Alert. {entry['name']} changed from "
                                   f"{entry['verdict'].title()} to "
@@ -228,7 +234,7 @@ class RelaySession:
         "dump tabs follow following unfollow clear delete all "
         "my it that this them those please what if i how much would "
         "lose cost for to a the can you do does happen happens when "
-        "need want like price tell give and or in is are be worth "
+        "need want like price tell give and or in is are was were be "
         "dollars dollar five hundred again now changes change".split())
 
     @classmethod
@@ -253,6 +259,17 @@ class RelaySession:
             return None, result["spoken_script"]
         self.last_result = result
         return result, None
+
+    @staticmethod
+    def _same_token(entry, result):
+        """Watchlist identity by mint address when both sides have
+        one (live names can vary for the same token, e.g. Solana vs
+        Wrapped SOL); name match is the fallback."""
+        entry_addr = entry.get("token_address")
+        result_addr = result.get("token_address")
+        if entry_addr and result_addr:
+            return entry_addr == result_addr
+        return entry.get("name") == result.get("name")
 
     @staticmethod
     def _data_source(result):
@@ -313,7 +330,8 @@ class RelaySession:
             self.last_script = clarify
             return text_tokens(clarify)
         name = result.get("name") or "That token"
-        existing = [e for e in self.watchlist if e["name"] == name]
+        existing = [e for e in self.watchlist
+                    if self._same_token(e, result)]
         if existing:
             existing[0]["verdict"] = result["verdict"]
             existing[0]["score"] = result.get("score")
@@ -324,9 +342,10 @@ class RelaySession:
             self.last_script = script
             return text_tokens(script)
         else:
-            self.watchlist.append({"name": name,
-                                   "verdict": result["verdict"],
-                                   "score": result.get("score")})
+            self.watchlist.append(
+                {"name": name, "verdict": result["verdict"],
+                 "score": result.get("score"),
+                 "token_address": result.get("token_address")})
         source = self._data_source(result)
         when = ("in the captured demo data, not live numbers"
                 if source == "captured" else
@@ -363,7 +382,7 @@ class RelaySession:
         name = result.get("name")
         before = len(self.watchlist)
         self.watchlist = [e for e in self.watchlist
-                          if e["name"] != name]
+                          if not self._same_token(e, result)]
         if len(self.watchlist) < before:
             script = f"Stopped watching {name}."
         else:
@@ -387,6 +406,10 @@ class RelaySession:
         return text_tokens(script)
 
     def _answer(self, text):
+        with self._answer_lock:
+            return self._answer_inner(text)
+
+    def _answer_inner(self, text):
         self.last_meta = {}
         if not (text or "").strip():
             return text_tokens(
@@ -403,6 +426,16 @@ class RelaySession:
             return text_tokens(
                 "No problem. Say a token name like Solana, Funny "
                 "Money, Weird Cat, or Ant.")
+        if self.pending_candidate and kind == "unknown":
+            # Ambiguous reply ("yeah nah", noise): keep the candidate
+            # and ask again instead of guessing or dropping it.
+            return text_tokens(
+                f"Was that yes or no? Did you mean "
+                f"{self.pending_candidate['name']}?")
+        if self.pending_candidate:
+            # Any definite new request supersedes a stale candidate,
+            # so a later "yes" cannot check a token from turns ago.
+            self.pending_candidate = None
         if kind == "exit_quote":
             self.pending_candidate = None
             return self._exit_quote(intent.get("token_query") or text)
@@ -640,9 +673,21 @@ def ws_decode_frame(buffer):
 
     Returns (opcode, payload_bytes, bytes_consumed) or None if the
     buffer does not yet hold a complete frame."""
+    decoded = ws_decode_frame_full(buffer)
+    if decoded is None:
+        return None
+    _fin, opcode, payload, consumed = decoded
+    return opcode, payload, consumed
+
+
+def ws_decode_frame_full(buffer):
+    """Like ws_decode_frame, plus the FIN bit so fragmented
+    messages can be reassembled instead of parsed in pieces.
+    Returns (fin, opcode, payload_bytes, bytes_consumed) or None."""
     if len(buffer) < 2:
         return None
     b0, b1 = buffer[0], buffer[1]
+    fin = bool(b0 & 0x80)
     opcode = b0 & 0x0F
     masked = bool(b1 & 0x80)
     length = b1 & 0x7F
@@ -671,7 +716,7 @@ def ws_decode_frame(buffer):
     if mask:
         for i in range(length):
             payload[i] ^= mask[i % 4]
-    return opcode, bytes(payload), offset + length
+    return fin, opcode, bytes(payload), offset + length
 
 
 # ---------------------------------------------------------------------
@@ -714,9 +759,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _read_body(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > 64 * 1024:
-            return b""
+        """Request body bytes, or None for a malformed/oversized
+        Content-Length (callers answer 400, never guess)."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if length < 0 or length > 64 * 1024:
+            return None
         return self.rfile.read(length) if length else b""
 
     # -- routes --------------------------------------------------------
@@ -724,7 +774,7 @@ class Handler(BaseHTTPRequestHandler):
         self.path = urlparse(self.path).path
         if self.path == "/health":
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass13-tier-cooldown",
+                {"status": "ok", "build": "pass14-adaption-review",
                  "verdict_mode": configured_data_mode(),
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
@@ -805,7 +855,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, json.dumps({"error": "not found"}))
 
     def _handle_twiml(self):
-        raw = self._read_body().decode("utf-8", "replace")
+        body = self._read_body()
+        if body is None:
+            self._send(400, json.dumps({"error": "bad request body"}))
+            return
+        raw = body.decode("utf-8", "replace")
         # keep_blank_values: Twilio signs empty params too (Called=&To=
         # on browser calls); dropping them breaks signature validation.
         params = {k: v[0] for k, v in
@@ -836,20 +890,42 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, build_twiml(wss_url), "text/xml; charset=utf-8")
 
     def _handle_chat(self):
+        body = self._read_body()
+        if body is None:
+            self._send(400, json.dumps({"error": "bad request body"}))
+            return
         try:
-            payload = json.loads(self._read_body() or b"{}")
+            payload = json.loads(body or b"{}")
         except ValueError:
             self._send(400, json.dumps({"error": "invalid json"}))
             return
-        message = str(payload.get("message") or "")
-        session_id = str(payload.get("session_id") or uuid.uuid4().hex)
+        if not isinstance(payload, dict):
+            self._send(400, json.dumps({"error": "invalid json"}))
+            return
+        message = payload.get("message") or ""
+        if not isinstance(message, str):
+            self._send(400, json.dumps({"error": "invalid message"}))
+            return
+        session_id = payload.get("session_id")
+        if not isinstance(session_id, str) or not session_id \
+                or len(session_id) > 128:
+            session_id = uuid.uuid4().hex
         guard = self.server.guard
         with self.server.chat_lock:
+            # Prune dead sessions so the dict cannot grow forever.
+            dead = [sid for sid, s in self.server.chat_sessions.items()
+                    if s.ended or s.idle_expired()]
+            for sid in dead:
+                del self.server.chat_sessions[sid]
             session = self.server.chat_sessions.get(session_id)
-            if session is None or session.idle_expired() or session.ended:
+            if session is None:
+                # _client_ip reads X-Forwarded-For behind Railway;
+                # client_address is the proxy, which made the per-IP
+                # limit one global bucket for every judge. Chat also
+                # counts against its own daily cap, not the call cap.
                 ok, reason = guard.check_call(
                     caller_id="chat:" + session_id,
-                    ip=self.client_address[0])
+                    ip=self._client_ip(), channel="chat")
                 if not ok:
                     self._send(429, json.dumps(
                         {"error": reason,
@@ -868,15 +944,16 @@ class Handler(BaseHTTPRequestHandler):
                  "reply": "That was too long. Say a token name or paste "
                           "one Solana address."}))
             return
-        session.turns += 1
-        session.last_activity = session.clock()
         started = time.monotonic()
-        if session._check_limits():
-            reply = LIMIT
-        else:
-            outgoing = session._answer(message)
-            reply = "".join(m.get("token", "") for m in outgoing
-                            if m.get("type") == "text").strip()
+        with session._answer_lock:
+            session.turns += 1
+            session.last_activity = session.clock()
+            if session._check_limits():
+                reply = LIMIT
+            else:
+                outgoing = session._answer(message)
+                reply = "".join(m.get("token", "") for m in outgoing
+                                if m.get("type") == "text").strip()
         self._send(200, json.dumps({
             "session_id": session_id, "reply": reply,
             "latency_ms": round((time.monotonic() - started) * 1000),
@@ -921,10 +998,10 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 buffer += chunk
                 while True:
-                    frame = ws_decode_frame(buffer)
+                    frame = ws_decode_frame_full(buffer)
                     if frame is None:
                         break
-                    opcode, payload, consumed = frame
+                    fin, opcode, payload, consumed = frame
                     buffer = buffer[consumed:]
                     if opcode == 0x8:  # close
                         self.connection.sendall(ws_encode_frame(b"", 0x8))
@@ -934,8 +1011,11 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     if opcode in (0x1, 0x0):
                         fragments += payload
-                        # FIN bit check is simplified: Relay sends whole
-                        # JSON messages; treat each text frame as one.
+                        if not fin:
+                            continue  # wait for continuation frames
+                        if len(fragments) > MAX_FRAME_BYTES:
+                            fragments = b""
+                            continue
                         try:
                             msg = json.loads(fragments.decode("utf-8"))
                         except (ValueError, UnicodeDecodeError):

@@ -77,7 +77,7 @@ MISHEARINGS = {
     "weird cad": "weird cat", "weird cut": "weird cat",
     "fanny money": "funny money", "funny mony": "funny money",
     "funny mani": "funny money", "honey money": "funny money",
-    "aunt": "ant", "and": "ant", "end": "ant",
+    "aunt": "ant", "and": "ant", "end": "ant", "ants": "ant",
 }
 _FILLER_WORDS = {"check", "please", "token", "coin", "what", "about",
                  "is", "how", "risky", "the", "a", "an", "for", "me",

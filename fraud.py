@@ -41,6 +41,10 @@ class FraudConfig:
         self.calls_per_number_per_hour = _int("HOTLINE_CALLS_PER_NUMBER_PER_HOUR", 6)
         self.calls_per_ip_per_hour = _int("HOTLINE_CALLS_PER_IP_PER_HOUR", 30)
         self.daily_call_cap = _int("HOTLINE_DAILY_CALL_CAP", 200)
+        # Text chat is the $0 judging fallback: it gets its own, much
+        # larger daily cap so chat traffic can never drain the phone
+        # call cap that protects promo credit (Jan 1 Adaption review).
+        self.chat_daily_cap = _int("HOTLINE_CHAT_DAILY_CAP", 500)
         # Premium-rate / high-cost prefixes, comma-separated, E.164-ish.
         # Override with HOTLINE_BLOCKED_PREFIXES (empty string = block none
         # only if explicitly set to "none").
@@ -128,9 +132,13 @@ class FraudGuard:
         self._by_ip = RateLimiter(
             self.config.calls_per_ip_per_hour, clock=clock)
         self.daily = DailyUsageCounter(self.config.daily_call_cap)
+        self.chat_daily = DailyUsageCounter(self.config.chat_daily_cap)
 
-    def check_call(self, caller_id=None, ip=None):
-        """Gate a new call/chat session. Returns (ok, reason)."""
+    def check_call(self, caller_id=None, ip=None, channel="call"):
+        """Gate a new call/chat session. Returns (ok, reason).
+
+        channel="chat" counts against the separate chat daily cap,
+        never the phone-call cap."""
         cfg = self.config
         if caller_id:
             normalised = caller_id.replace(" ", "").replace("-", "")
@@ -145,9 +153,11 @@ class FraudGuard:
         if ip and not self._by_ip.allow("ip:" + ip):
             log_event("call_rate_limited_ip", caller_id, cfg.hash_salt)
             return False, "rate_limited_ip"
-        if not self.daily.try_consume():
+        counter = self.chat_daily if channel == "chat" else self.daily
+        cap = cfg.chat_daily_cap if channel == "chat" else cfg.daily_call_cap
+        if not counter.try_consume():
             log_event("call_daily_cap", caller_id, cfg.hash_salt,
-                      cap=cfg.daily_call_cap)
+                      cap=cap, channel=channel)
             return False, "daily_cap"
         return True, "ok"
 

@@ -7,7 +7,7 @@ numbers behind it. Built for the Twilio Voice AI Hackathon
 internal submit target 26 Jan 01:00 IST). Devpost entry draft:
 `SUBMISSION.md` (rules re-verified live 2026-12-25).
 
-**Status: LIVE, build `pass13-tier-cooldown`.**
+**Status: LIVE, build `pass14-adaption-review`.**
 https://token-risk-hotline-production.up.railway.app/ — `/health`
 reports `browser_call: true` and (verified 2026-12-31)
 `verdict_mode: live-pro+live-demo+fixture-fallback` (Demo key
@@ -91,7 +91,7 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 67 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 77 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
@@ -127,6 +127,7 @@ without exposing keys.
 | `HOTLINE_MAX_INPUT_CHARS` | caller input cap | 500 |
 | `HOTLINE_CALLS_PER_NUMBER_PER_HOUR` / `HOTLINE_CALLS_PER_IP_PER_HOUR` | rate limits | 6 / 30 |
 | `HOTLINE_DAILY_CALL_CAP` | hard daily cap protecting promo credit | 200 (production env: 50) |
+| `HOTLINE_CHAT_DAILY_CAP` | separate daily cap for text-chat sessions (never drains the call cap) | 500 |
 | `HOTLINE_BLOCKED_PREFIXES` | comma-separated blocked (premium) prefixes, or `none` | `+1900,+1976,+449,+882,+979` |
 | `HOTLINE_LOG_HASH_SALT` | salt for hashed caller ids in logs | `hotline` |
 | `HOTLINE_VERDICT_CACHE_SECONDS` | verdict cache TTL (judges re-ask demo tokens) | 300 live / 3600 fixture |
@@ -271,6 +272,21 @@ the cooldown, and a cooled tier is still tried when it is the
 only live path for a non-demo token. Simulated expired Pro:
 Pro attempted 3/3 token checks before, 1/3 after. 67/67 tests
 (3 new).
+
+Pass 14 (2027-01-01, `pass14-adaption-review`): Adaption Labs
+GLM-5.2 fresh-eyes review plus DeepSeek adversarial cases, every
+finding verified locally before fixing. Chat sessions no longer
+share one proxy-IP rate bucket or drain the phone daily cap
+(separate `HOTLINE_CHAT_DAILY_CAP`); non-dict JSON to /chat is a
+clean 400 instead of a dropped connection; chat sessions are
+pruned and per-session turns serialized; "clear watchlist except
+Ant" / "unwatch all, not Ant" clarify instead of removing the
+excepted token; "unwatch all" clears the list; mixed "yeah nah"
+confirmation re-asks; stale did-you-mean candidates expire on a
+new request; watchlist identity is by mint address, not display
+name; LLM rephrase must keep the not-financial-advice line and
+every number; websocket fragmented frames reassemble on FIN;
+"ants" mishearing resolves. 77/77 tests (10 new).
 
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —
