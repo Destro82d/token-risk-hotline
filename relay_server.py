@@ -724,7 +724,7 @@ class Handler(BaseHTTPRequestHandler):
         self.path = urlparse(self.path).path
         if self.path == "/health":
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass12-judge-door",
+                {"status": "ok", "build": "pass13-tier-cooldown",
                  "verdict_mode": configured_data_mode(),
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),

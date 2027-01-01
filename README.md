@@ -7,7 +7,7 @@ numbers behind it. Built for the Twilio Voice AI Hackathon
 internal submit target 26 Jan 01:00 IST). Devpost entry draft:
 `SUBMISSION.md` (rules re-verified live 2026-12-25).
 
-**Status: LIVE, build `pass12-judge-door`.**
+**Status: LIVE, build `pass13-tier-cooldown`.**
 https://token-risk-hotline-production.up.railway.app/ — `/health`
 reports `browser_call: true` and (verified 2026-12-31)
 `verdict_mode: live-pro+live-demo+fixture-fallback` (Demo key
@@ -91,7 +91,7 @@ cd ~/workspace/twilio-hotline
 python3 verdict.py "Weird Cat" --fixture     # one verdict as JSON
 python3 relay_server.py                      # http://localhost:8080
 # open http://localhost:8080 and chat: "check Solana"
-python3 -m unittest discover -s tests -v     # 62 tests, fixture mode
+python3 -m unittest discover -s tests -v     # 67 tests, fixture mode
 ```
 
 Fixture mode is the default and needs no key and no network. Live mode
@@ -262,6 +262,16 @@ section, internal dev copy removed. Server: HEAD probes answered
 "Demo tier not configured" copy corrected in README/SUBMISSION
 (Demo key live since the Dec 31 redeploy).
 
+Pass 13 (2027-01-01, `pass13-tier-cooldown`): dead-tier latency.
+Analyst key expired Dec 31, so every uncached check paid a doomed
+Pro attempt before falling to Demo (live Solana check: 13.1 s).
+A tier that just failed or returned degraded data is now skipped
+for 15 minutes (`HOTLINE_TIER_COOLDOWN_SECONDS`); success clears
+the cooldown, and a cooled tier is still tried when it is the
+only live path for a non-demo token. Simulated expired Pro:
+Pro attempted 3/3 token checks before, 1/3 after. 67/67 tests
+(3 new).
+
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —
 10/11 fields paste-ready (architecture diagram optional), elevator
@@ -327,7 +337,7 @@ HTTPS/WSS only, set a real `HOTLINE_LOG_HASH_SALT`, and alert on
 - **Barge-in fix live, real-voice confirmation pending:** pass 2 fixed
   the interrupt handling (invalid interruptible value, blocked loop,
   stale-speech cancel; tests green, and every build since pass 4,
-  including current `pass12-judge-door`, carries it). One short real browser/phone call still needs to confirm it
+  including current `pass13-tier-cooldown`, carries it). One short real browser/phone call still needs to confirm it
   end to end; synthetic-voice loop (`voice-tests/`) proves
   TTS→ASR→agent, and token names are the weak link — the agent
   clarifies, never guesses.

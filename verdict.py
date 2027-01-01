@@ -401,6 +401,47 @@ def _live_tiers():
     return tiers
 
 
+# Tier cooldown (pass 13): the Analyst key expired 2026-12-31, so
+# every uncached check was paying a doomed Pro attempt (seconds of
+# judge-facing latency) before falling through to Demo. A tier that
+# just failed or returned degraded data is skipped for a cooldown
+# window (default 15 min, HOTLINE_TIER_COOLDOWN_SECONDS) instead of
+# being retried on every token. Success clears the cooldown, and a
+# cooled tier is still tried when it is the only live path left for
+# a non-demo token, so cooldown never removes the last chance.
+_tier_cooldown_until = {}
+_tier_cooldown_lock = threading.Lock()
+
+
+def _tier_cooldown_seconds():
+    try:
+        return float(os.environ.get("HOTLINE_TIER_COOLDOWN_SECONDS")
+                     or 900)
+    except ValueError:
+        return 900.0
+
+
+def _tier_in_cooldown(tier, now=None):
+    now = time.monotonic() if now is None else now
+    with _tier_cooldown_lock:
+        until = _tier_cooldown_until.get(tier)
+        if until is not None and now >= until:
+            del _tier_cooldown_until[tier]
+            return False
+        return until is not None
+
+
+def _mark_tier_failed(tier):
+    with _tier_cooldown_lock:
+        _tier_cooldown_until[tier] = (time.monotonic()
+                                      + _tier_cooldown_seconds())
+
+
+def _mark_tier_ok(tier):
+    with _tier_cooldown_lock:
+        _tier_cooldown_until.pop(tier, None)
+
+
 def _is_degraded(sidecar):
     """True when a live run got no usable CoinGecko data: token
     unidentified and no price/liquidity, with endpoint errors. An
@@ -432,16 +473,30 @@ def _run_chain(address, mode, runner=None):
     tiers = _live_tiers() or ["pro"]
     failures = []
     last_exc = None
-    for tier in tiers:
+    is_demo = address in set(ALIASES.values())
+    for idx, tier in enumerate(tiers):
+        if _tier_in_cooldown(tier):
+            # Skip a just-failed tier unless it is the last live
+            # path for a token with no fixture to fall back to.
+            later_live = any(not _tier_in_cooldown(t)
+                             for t in tiers[idx + 1:])
+            if later_live or is_demo:
+                failures.append(
+                    f"live-{tier} skipped (cooldown after earlier "
+                    "failure)")
+                continue
         try:
             sidecar = runner(address, False, tier)
         except Exception as exc:  # key missing/rejected, network, ...
             last_exc = exc
+            _mark_tier_failed(tier)
             failures.append(f"live-{tier} unavailable")
             continue
         if _is_degraded(sidecar):
+            _mark_tier_failed(tier)
             failures.append(f"live-{tier} returned no usable data")
             continue
+        _mark_tier_ok(tier)
         return sidecar, f"live-{tier}", ("; ".join(failures) or None)
     if address in set(ALIASES.values()):
         sidecar = runner(address, True, "pro")

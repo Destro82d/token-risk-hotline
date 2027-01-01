@@ -817,12 +817,14 @@ class CoinGeckoFallbackTests(unittest.TestCase):
                              errors=["info: CoinGecko API error 401"])
 
     def setUp(self):
+        verdict._tier_cooldown_until.clear()
         self._saved = {k: os.environ.get(k) for k in
                        ("COINGECKO_API_KEY", "COINGECKO_DEMO_API_KEY")}
         os.environ["COINGECKO_API_KEY"] = "pro-test"
         os.environ["COINGECKO_DEMO_API_KEY"] = "demo-test"
 
     def tearDown(self):
+        verdict._tier_cooldown_until.clear()
         for k, v in self._saved.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -856,6 +858,44 @@ class CoinGeckoFallbackTests(unittest.TestCase):
             return self._degraded()
         with self.assertRaises(RuntimeError):
             verdict._run_chain(self.OTHER, "live", runner=runner)
+
+    def test_failed_tier_skipped_on_next_token(self):
+        # Pass 13: expired Analyst key must not be retried (and its
+        # latency paid) on every uncached token check.
+        calls = []
+        def runner(addr, fixtures, tier):
+            calls.append(tier)
+            return self._degraded() if tier == "pro" else self._sidecar()
+        verdict._run_chain(self.WEIRDCAT, "live", runner=runner)
+        self.assertEqual(calls, ["pro", "demo"])
+        calls.clear()
+        _sidecar, mode, reason = verdict._run_chain(
+            verdict.ALIASES["solana"], "live", runner=runner)
+        self.assertEqual(mode, "live-demo")
+        self.assertEqual(calls, ["demo"])  # pro skipped, not retried
+        self.assertIn("cooldown", reason)
+
+    def test_cooldown_expiry_retries_tier(self):
+        verdict._mark_tier_failed("pro")
+        self.assertTrue(verdict._tier_in_cooldown("pro"))
+        verdict._tier_cooldown_until["pro"] = 0  # long past
+        self.assertFalse(verdict._tier_in_cooldown("pro"))
+        self.assertNotIn("pro", verdict._tier_cooldown_until)
+
+    def test_cooled_sole_tier_still_tried_for_non_demo(self):
+        # Cooldown must never remove the last live path for a token
+        # with no fixture fallback.
+        os.environ.pop("COINGECKO_DEMO_API_KEY")
+        verdict._mark_tier_failed("pro")
+        calls = []
+        def runner(addr, fixtures, tier):
+            calls.append(tier)
+            return self._sidecar(name="USDC")
+        _sidecar, mode, _reason = verdict._run_chain(
+            self.OTHER, "live", runner=runner)
+        self.assertEqual(mode, "live-pro")
+        self.assertEqual(calls, ["pro"])
+        self.assertFalse(verdict._tier_in_cooldown("pro"))  # cleared
 
     def test_named_partial_live_not_degraded(self):
         sidecar = self._sidecar(errors=["holders: 429"], liq=None)
