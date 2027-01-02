@@ -7,7 +7,7 @@ numbers behind it. Built for the Twilio Voice AI Hackathon
 internal submit target 26 Jan 01:00 IST). Devpost entry draft:
 `SUBMISSION.md` (rules re-verified live 2026-12-25).
 
-**Status: LIVE, build `pass14-adaption-review`.**
+**Status: LIVE, build `pass15-multi-intent`.**
 https://token-risk-hotline-production.up.railway.app/ — `/health`
 reports `browser_call: true` and (verified 2026-12-31)
 `verdict_mode: live-pro+live-demo+fixture-fallback` (Demo key
@@ -287,6 +287,18 @@ new request; watchlist identity is by mint address, not display
 name; LLM rephrase must keep the not-financial-advice line and
 every number; websocket fragmented frames reassemble on FIN;
 "ants" mishearing resolves. 77/77 tests (10 new).
+
+Pass 15 (2027-01-02, `pass15-multi-intent`): compound asks.
+Before, one intent won and the rest of the sentence was silently
+dropped ("check Weird Cat and watch it" only watched, no verdict
+spoken; "exit quote for Weird Cat and watch it" never watched).
+Now up to three "and"/"then" clauses that each parse cleanly run
+in spoken order on the same session state (a bare "watch it"
+after a check acts on the token just checked; a bare name after
+an act verb inherits it, so "watch Solana and Weird Cat" watches
+both). A clause that does not parse cleanly (negation,
+except-scope) falls back to whole-utterance guards, so nothing
+acts on a negated or excepted token. 85/85 tests (8 new).
 
 Pass 5 (2026-12-25, `pass5-submission-draft`): Devpost entry drafted
 field-by-field in `SUBMISSION.md` against the live official rules —

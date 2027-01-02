@@ -695,10 +695,11 @@ class ActGuardTests(unittest.TestCase):
         return s
 
     def test_named_unknown_act_clarifies_never_guesses_last(self):
+        # "watch Solana and Weird Cat" used to clarify here; pass 15
+        # multi-intent now watches both named tokens (see
+        # MultiIntentTests) — still never an unnamed/last token.
         for phrase in ("exit quote for BananaCoin", "watch BananaCoin",
-                       "keep an eye on BananaCoin",
-                       "watch Solana and Weird Cat",
-                       "exit quote for Solana and Weird Cat"):
+                       "keep an eye on BananaCoin"):
             s = self._primed()
             out = self._say(s, phrase)
             self.assertIn("will not guess", out, phrase)
@@ -1191,3 +1192,81 @@ class AdaptionReviewTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+
+class MultiIntentTests(unittest.TestCase):
+    """Jan 2 pass 15: compound asks run every clause, in order."""
+
+    def _say(self, s, text):
+        return spoken(s.handle_message(
+            {"type": "prompt", "voicePrompt": text, "last": True}))
+
+    def _session(self):
+        s = make_session()
+        s.handle_message({"type": "setup", "callSid": "CA1",
+                          "from": "+919999999999"})
+        return s
+
+    def test_check_and_watch_speaks_verdict_then_watches(self):
+        s = self._session()
+        out = self._say(s, "check Weird Cat and watch it")
+        self.assertIn("Fail. Weird Cat scores 21", out)
+        self.assertIn("Watching Weird Cat", out)
+        self.assertEqual([w["name"] for w in s.watchlist],
+                         ["Weird Cat"])
+
+    def test_check_and_exit_quote_both_spoken(self):
+        s = self._session()
+        out = self._say(s, "check Weird Cat and give me an exit quote")
+        self.assertIn("Fail. Weird Cat scores 21", out)
+        self.assertIn("Exit quote for Weird Cat", out)
+        self.assertIn("30.5 percent", out)
+
+    def test_exit_quote_and_watch_both_done(self):
+        s = self._session()
+        out = self._say(s, "exit quote for Weird Cat and watch it")
+        self.assertIn("Exit quote for Weird Cat", out)
+        self.assertIn("Watching Weird Cat", out)
+        self.assertEqual(len(s.watchlist), 1)
+
+    def test_watch_named_and_check_other(self):
+        s = self._session()
+        out = self._say(s, "watch Weird Cat and check Solana")
+        self.assertIn("Watching Weird Cat", out)
+        self.assertIn("Pass.", out)
+        self.assertEqual([w["name"] for w in s.watchlist],
+                         ["Weird Cat"])
+
+    def test_two_checks_and_bare_name_inherits_watch(self):
+        s = self._session()
+        out = self._say(s, "check Weird Cat and Solana")
+        self.assertIn("Fail. Weird Cat", out)
+        self.assertIn("Pass.", out)
+        s = self._session()
+        self._say(s, "watch Solana and Weird Cat")
+        self.assertEqual(len(s.watchlist), 2)
+
+    def test_negated_clause_falls_back_to_guards(self):
+        s = self._session()
+        out = self._say(s, "check Weird Cat and don't watch it")
+        self.assertIn("Fail. Weird Cat", out)
+        self.assertEqual(s.watchlist, [])
+        s = self._session()
+        self._say(s, "check Ant")
+        self._say(s, "watch it")
+        self._say(s, "clear watchlist except Ant and check Solana")
+        self.assertEqual(len(s.watchlist), 1)
+
+    def test_compound_goodbye_ends_after_verdict(self):
+        s = self._session()
+        out = self._say(s, "check Ant and goodbye")
+        self.assertIn("Fail.", out)
+        self.assertIn("Goodbye", out)
+        self.assertTrue(s.ended)
+
+    def test_more_than_three_clauses_asks_to_split(self):
+        s = self._session()
+        out = self._say(
+            s, "check Solana and Weird Cat and Ant and Funny Money")
+        self.assertIn("up to three things at a time", out)
+        self.assertEqual(s.watchlist, [])

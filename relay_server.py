@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlparse
 from xml.sax.saxutils import escape as xml_escape
 
 from fraud import FraudGuard, RateLimiter, log_event
-from llm_chain import LLMChain
+from llm_chain import LLMChain, parse_intent_rule
 from verdict import (cache_stats, configured_data_mode,
                      display_name_for, get_verdict, warm_cache)
 
@@ -436,6 +436,90 @@ class RelaySession:
             # Any definite new request supersedes a stale candidate,
             # so a later "yes" cannot check a token from turns ago.
             self.pending_candidate = None
+        compound = self._compound_clauses(text)
+        if compound is not None:
+            return self._answer_compound(compound)
+        return self._dispatch(kind, intent, text)
+
+    # Compound asks (Jan 2 pass 15): before this, one intent won and
+    # the rest of the sentence was silently dropped — "check Weird
+    # Cat and watch it" only watched (no verdict spoken), "exit
+    # quote for Weird Cat and watch it" never watched, "watch Weird
+    # Cat and check Solana" clarified instead of doing either.
+    # Now "and"/"then" clauses that each parse to an actionable
+    # intent run in spoken order on the same session state, so a
+    # bare "watch it" / "exit quote" after a check acts on the token
+    # just checked. Any clause that does not parse cleanly (a
+    # negation, an except-scope, noise) falls back to whole-
+    # utterance handling, so every existing guard still decides.
+    _COMPOUND_INTENTS = frozenset(
+        ("check_token", "exit_quote", "watch_token", "unwatch",
+         "clear_watchlist", "watchlist"))
+    _COMPOUND_FINAL = frozenset(("help", "goodbye"))
+
+    def _compound_clauses(self, text):
+        parts = [p.strip(" ,.;") for p in re.split(
+            r"\s+(?:and then|then|and)\s+", (text or "").strip(),
+            flags=re.IGNORECASE)]
+        parts = [p for p in parts if p]
+        if len(parts) < 2:
+            return None
+        clauses = []
+        for i, part in enumerate(parts):
+            intent = parse_intent_rule(part)
+            kind = intent["intent"]
+            if kind in self._COMPOUND_FINAL and i == len(parts) - 1:
+                clauses.append((kind, intent, part))
+                continue
+            if kind not in self._COMPOUND_INTENTS:
+                return None
+            # Bare name after an act verb inherits it: "watch Solana
+            # and Weird Cat" watches both, it does not check the
+            # second. An explicit "check" in the clause keeps check.
+            if kind == "check_token" and clauses and \
+                    clauses[-1][0] in ("watch_token", "exit_quote",
+                                       "unwatch") and not re.search(
+                        r"\b(check|about|token|coin)\b", part.lower()):
+                kind = clauses[-1][0]
+                intent = {"intent": kind, "token_query": part,
+                          "source": "rule"}
+            clauses.append((kind, intent, part))
+        return clauses
+
+    def _answer_compound(self, clauses):
+        if len(clauses) > 3:
+            script = ("That is a lot in one breath. Ask me for up to "
+                      "three things at a time, like, check Weird Cat "
+                      "and watch it.")
+            self.last_script = script
+            return text_tokens(script)
+        self.unknown_streak = 0
+        spoken_parts = []
+        ending = []
+        for i, (kind, intent, part) in enumerate(clauses):
+            if kind == "goodbye":
+                # _end also tokenizes GOODBYE; keep only its end
+                # message, the words join spoken_parts once below.
+                ending = [m for m in self._end(GOODBYE)
+                          if m.get("type") == "end"]
+                spoken_parts.append(GOODBYE)
+                continue
+            outgoing = self._dispatch(kind, intent, part)
+            spoken = "".join(m.get("token", "") for m in outgoing
+                             if m.get("type") == "text").strip()
+            if i < len(clauses) - 1:
+                # No "say another token" prompt mid-compound.
+                spoken = spoken.replace(
+                    " Say another token name, or say goodbye.", "")
+            if spoken:
+                spoken_parts.append(spoken)
+        combined = " ".join(spoken_parts)
+        # Repeat should replay the answers, not the filler.
+        self.last_script = re.sub(
+            r"Checking (?:[^.]+ now|that token now)\. ", "", combined)
+        return text_tokens(combined) + ending
+
+    def _dispatch(self, kind, intent, text):
         if kind == "exit_quote":
             self.pending_candidate = None
             return self._exit_quote(intent.get("token_query") or text)
@@ -774,7 +858,7 @@ class Handler(BaseHTTPRequestHandler):
         self.path = urlparse(self.path).path
         if self.path == "/health":
             self._send(200, json.dumps(
-                {"status": "ok", "build": "pass14-adaption-review",
+                {"status": "ok", "build": "pass15-multi-intent",
                  "verdict_mode": configured_data_mode(),
                  "browser_call": all(os.environ.get(n)
                                      for n in TOKEN_ENV_VARS),
